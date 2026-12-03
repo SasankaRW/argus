@@ -58,3 +58,16 @@
 .sec-empty { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
 .sec-empty p { color: #a9a5ad; margin: 4px 0 0; }
 @media (prefers-reduced-motion: reduce) { .sec-dot { animation: none; } }
+.sec-group { margin-top: 10px; }
+.sec-group summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 8px 0;
+  font-weight: 600; font-size: 13.5px; }
+.sec-group summary::-webkit-details-marker { display: none; }
+.sec-proto { color: #a9a5ad; width: 44px; font-size: 12px; }
+.sec-prog { color: #a9a5ad; font-size: 12px; }
+@media (max-width: 720px) {
+  .sec-card { padding: 16px; border-radius: 24px; }
+  .sec-finding { grid-template-columns: 1fr auto; gap: 8px 10px; }
+  .sec-finding > .sec-sev { justify-self: start; }
+  .sec-finding > div { grid-column: 1 / 3; grid-row: 2; }
+  .sec-head { gap: 8px; }
+}

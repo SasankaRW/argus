@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Security:** every open port, grouped by who can reach it; Security is in the phone's More list.
+
 - **Security tab in Helios:** Argus's own checks, what to look at (serious first), each machine's ports with how exposed they are, and each plugin's connections. Fixes come next.
 
 - **Argus Sentry (part 1):** a small Rust program per machine reports ports, connections, networks and the firewall over a local channel (no network port); Argus keeps per-plugin network traffic and refused calls, scores the ports with YAML rules and checks that Argus itself isn't a risk (`/security/findings`). Read-only; the Security tab and fixes come next.
