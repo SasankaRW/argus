@@ -157,7 +157,7 @@ def build_router(deps: Deps) -> APIRouter:
     async def ari_conv(conv: str) -> dict:
         """The conversation; a model's answer is filled in here once its job finished."""
         rows = await argus.store.read(lambda c: ari_mod.turns(c, conv))
-        dropped = []
+        dropped: list[dict] = []
         for t in rows:
             if t["job_id"] and t["text"] is None:
                 try:
@@ -167,6 +167,13 @@ def build_router(deps: Deps) -> APIRouter:
                 if j is not None and j.state.value == "cancelled":  # you went on talking: no answer, no turn
                     dropped.append(t)
                     await argus.store.write(lambda c, t=t: c.execute("DELETE FROM ari_turns WHERE id = ?", (t["id"],)))
+                    continue
+                if j is not None and j.state.value == "succeeded" and (j.result or {}).get("ignored"):
+                    # heard without "Hey Ari" and not said to Ari (the TV, a call): no answer, and the words go too
+                    dropped.append(t)
+                    heard, why = str((j.input or {}).get("text") or ""), str((j.result or {}).get("why") or "")
+                    await argus.store.write(
+                        lambda c, t=t, heard=heard, why=why: ari_mod.mark_ignored(c, conv, t["id"], heard, why))
                     continue
                 if j is None or j.state.value == "dead":
                     t["text"] = "Sorry, I couldn't answer that just now."
@@ -187,10 +194,14 @@ def build_router(deps: Deps) -> APIRouter:
                     (t["text"], t["action"], json.dumps(t["pending"]) if t["pending"] else None,
                      json.dumps(t.get("used")) if t.get("used") else None, t["id"])))
         rows = [t for t in rows if t not in dropped]
+        if dropped:  # the words that weren't for Ari go too (marked with their answer)
+            gone = {t["id"] for t in await argus.store.read(lambda c: ari_mod.turns(c, conv))}
+            rows = [t for t in rows if t["id"] in gone]
+        ignored = await argus.store.read(lambda c: ari_mod.ignored_turns(c, conv))
         labels = {a["id"]: a["label"] for a in ask_mod.catalog(argus.plugin_host)}
         for t in rows:
             t["label"] = labels.get(t["action"] or "")
-        return {"conv": conv, "turns": rows}
+        return {"conv": conv, "turns": rows, **({"ignored": ignored} if ignored else {})}
 
     deps.remember_in_background = remember_in_background
     return router

@@ -4,6 +4,8 @@
     python -m argus.ari.ari_eval --cases my-cases.yaml
     python -m argus.ari.ari_eval --conversations    (scripted conversations: does Ari keep the thread? see
                                                  argus/ari_conversations.py; the score shows in Helios)
+    python -m argus.ari.ari_eval --for-me           (follow-ups heard without "Hey Ari": the user, or the TV?
+                                                 see argus/ari/ari_for_me_cases.py)
 
 Each case is something you'd say and what should happen: a tool's name, "chat" (small talk), "reply" (answered
 from what the model knows) or "web" (needs the internet). Several are allowed: "weather|web_search". The same
@@ -265,6 +267,59 @@ def run_conversations(convs: list[dict], tools: list[dict], decide: Any, log=pri
     return out
 
 
+def run_for_me(cases: list[tuple[str, str, bool]], judge: Any, log=print) -> dict:
+    """Follow-ups heard without "Hey Ari": does Ari tell talking to it from the TV? `judge(task)` answers as ForMe."""
+    from types import SimpleNamespace
+
+    from ..worker.think import ForMe, for_me
+
+    rows, times = [], []
+    for said, heard, want in cases:
+        took = {"s": 0.0}
+
+        def llm(_playbook: str, task: str, took: dict = took, **_k: Any) -> Any:
+            t0 = time.perf_counter()
+            got = judge(json.loads(task))
+            took["s"] = time.perf_counter() - t0
+            return ForMe.model_validate(got)
+
+        ctx = SimpleNamespace(input={"history": [{"role": "ari", "text": said}], "heard": {}},
+                              local_tiers=lambda: [], llm=llm, last_answer=SimpleNamespace(tier=""),
+                              step=lambda _name, fn: fn())
+        got, why = for_me(ctx, heard)
+        if took["s"]:
+            times.append(took["s"])
+        rows.append({"said": said, "heard": heard, "want": want, "got": got, "ok": got == want, "why": why})
+        log(f"{'ok  ' if got == want else 'MISS'} {'for Ari' if want else 'not   '} {heard[:64]!r}"
+            + ("" if got == want else f"  ({why})"))
+    times.sort()
+    ignored = sum(1 for r in rows if r["want"] and not r["got"])
+    answered = sum(1 for r in rows if not r["want"] and r["got"])
+    out = {"at": time.strftime("%Y-%m-%d %H:%M"), "right": sum(r["ok"] for r in rows), "of": len(rows),
+           "you_ignored": ignored, "tv_answered": answered,
+           "p50_s": round(times[len(times) // 2], 2) if times else 0.0, "cases": rows}
+    log(f"\n{out['right']}/{out['of']} right; you ignored {ignored}, the TV answered {answered}; "
+        f"model p50 {out['p50_s']} s")
+    return out
+
+
+def ollama_judge(url: str, model: str, num_ctx: int = 8192) -> Any:
+    """The local model as for_me()'s judge."""
+    from ..models.providers import OllamaProvider
+    from ..models.router import parse_json
+    from ..worker.think import FOR_ME, ForMe
+
+    p = OllamaProvider(url, model, keep_alive="10m", num_ctx=num_ctx)
+    system = FOR_ME + "\n\nReply with only a JSON object that matches the given schema. No extra text."
+
+    def judge(task: dict) -> dict:
+        reply = p.chat(system, [{"role": "user", "content": json.dumps(task, ensure_ascii=False)}],
+                       ForMe.model_json_schema())
+        return dict(parse_json(reply.text))
+
+    return judge
+
+
 def summary(out: dict, model: str) -> dict:
     """What argusd keeps of a conversation run (for Helios): the score and the misses, not every step."""
     misses = [{"name": r["name"], "say": x["say"], "got": x["got"], "expect": x["expect"]}
@@ -283,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-learned", action="store_true", help="leave out the picks you marked Correct in Helios")
     ap.add_argument("--conversations", action="store_true",
                     help="the scripted conversations instead (does Ari keep the thread?); the score goes to Helios")
+    ap.add_argument("--for-me", action="store_true",
+                    help="follow-ups heard without \"Hey Ari\": you, or the TV? (Argus needn't be running)")
     a = ap.parse_args(argv)
     cfg = load_config()
     tier = cfg.models.tiers.get(cfg.models.chain[0]) if cfg.models.chain else None
@@ -290,6 +347,17 @@ def main(argv: list[str] | None = None) -> int:
     if not model:
         print("No local model: set --model (an Ollama model name).", file=sys.stderr)
         return 2
+    if a.for_me:
+        from .ari_for_me_cases import CASES as FOR_ME_CASES
+
+        print(f"{len(FOR_ME_CASES)} follow-ups, model {model}\n")
+        out = run_for_me(FOR_ME_CASES, ollama_judge(cfg.ollama.url, model, cfg.ollama.num_ctx))
+        out["model"] = model
+        keep = cfg.db_path.parent / "ari-eval"
+        keep.mkdir(parents=True, exist_ok=True)
+        (keep / f"for-me-{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(json.dumps(out, indent=1),
+                                                                            encoding="utf-8")
+        return 0
     import urllib.request
 
     token = os.environ.get("ARGUS_WORKER_TOKEN") or parse_env_file(Path(".env")).get("ARGUS_WORKER_TOKEN")
@@ -335,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(tools)} tools, {len(cases)} cases, model {model}\n")
     out = run(cases, tools, ollama_decider(cfg.ollama.url, model, cfg.ollama.num_ctx))
     out["model"] = model
-    before = sorted(p for p in keep.glob("*.json") if not p.name.startswith("conv-"))
+    before = sorted(p for p in keep.glob("*.json") if not p.name.startswith(("conv-", "for-me-")))
     (keep / f"{time.strftime('%Y%m%d-%H%M%S')}.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     if before:
         last = json.loads(before[-1].read_text(encoding="utf-8"))

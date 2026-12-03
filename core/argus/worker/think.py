@@ -1219,12 +1219,85 @@ def _clip(v: Any, n: int = 1500) -> Any:
 LEARN = {"owner": "ari", "playbook": PLAYBOOK, "fields": ["tool", "args", "need_web"]}
 
 
+# ------------------------------------------------------------------ was that for Ari? (heard without "Hey Ari")
+# After Ari answers, the mic stays open for a follow-up, so it also hears the TV, a video, a call or someone else in
+# the room. A follow-up (no wake phrase) is judged first, with the turn before it, the way Apple's follow-up
+# detection does it (an LLM reads the previous exchange and the new words, plus how sure the speech recogniser was):
+# not for Ari -> no answer at all, and the words leave no trace in the chat.
+
+class ForMe(BaseModel):
+    """The reason first, then the verdict: written in that order, the verdict follows from the reason."""
+    why: str = Field("", description="a few words: who is talking to whom")
+    for_me: bool = Field(True, description="true when the user is talking to Ari")
+
+
+FOR_ME = """You decide whether words a microphone picked up were said TO Ari, a voice assistant on the user's PC.
+Ari just spoke ("ari_said"); the mic stayed open for the user's follow-up, so it also hears the TV, videos, music,
+phone calls and other people in the room. The speech recogniser makes mistakes, and "english" is how sure it was
+(0 to 1).
+
+for_me true: a reply to what Ari said or asked, a new question or request for Ari (anything Ari could do: music,
+volume, apps, reminders, the weather, files), talking to Ari (even casual or messy), a short answer ("yes", "the
+second one", "tomorrow"), thanks or bye to Ari.
+for_me false: a presenter, narrator or commentator (a video, the TV, a podcast, an ad, a match), song lyrics (often
+of the song Ari just played), one side of a phone call or talk with someone else in the room ("yeah mum", "tell dad"),
+or a jumble of phrases that makes no sense said to Ari right after what Ari said.
+When unsure, true: ignoring the user is worse than answering the TV.
+
+Examples:
+ari_said "Playing Famous on Spotify." heard "turn it down a bit, everyone's asleep" -> true (a request for Ari)
+ari_said "Playing Famous on Spotify." heard "baby I'm famous all the lights on me tonight" -> false (the lyrics)
+ari_said "What's the plan for tomorrow?" heard "gym and then some work I guess" -> true (answers Ari)
+ari_said "What's the real deal here?" heard "and we're on PC, going to PC, thank you to them have a good day" -> false
+(a jumble, not an answer)
+ari_said "It's 27 degrees and rainy." heard "welcome to the show, tonight we have a special guest" -> false (a show)
+Answer with JSON only: {"why": "...", "for_me": true or false}."""
+
+# Things only a video, a broadcast or a podcast says (said to Ari these would be odd): no model needed
+MEDIA_TALK = re.compile(r"\b(?:thanks? (?:you )?(?:(?:so|very) much )?for (?:watching|tuning in|listening|joining)|"
+                        r"(?:like and |hit the |don'?t forget to )?subscribe\b|smash (?:that|the) like|"
+                        r"welcome back to (?:the|my|our) (?:channel|show|podcast|stream)|link (?:is )?in the "
+                        r"description|this video is sponsored|today'?s sponsor|stay tuned|see you (?:in the next|next "
+                        r"time)|coming up (?:next|after the break))", re.I)
+FOR_ME_SURE = re.compile(r"\b(?:ari|arie)\b", re.I)  # Ari by name ("you" isn't enough: the TV and calls say it too)
+
+
+def for_me(ctx: Context, text: str) -> tuple[bool, str]:
+    """(was it said to Ari?, why). Only asked for follow-ups heard without the wake phrase; fails open (True)."""
+    if MEDIA_TALK.search(text):
+        return False, "sounds like a video or the TV"
+    hist = ctx.input.get("history") or []
+    ari_said = next((str(h.get("text") or "") for h in reversed(hist) if h.get("role") in ("ari", "assistant")), "")
+    words = text.split()
+    if not ari_said or len(words) <= 3 or FOR_ME_SURE.search(text):
+        return True, "short, or Ari by name"
+    english = (ctx.input.get("heard") or {}).get("english")
+
+    def judge() -> dict:
+        task = {"ari_said": ari_said[-400:], "heard": text,
+                "before_that": [{"who": h.get("role"), "text": str(h.get("text") or "")[:200]} for h in hist[-4:-1]],
+                **({"english": english} if isinstance(english, (int, float)) else {})}
+        a = ctx.llm(FOR_ME, json.dumps(task, ensure_ascii=False), schema=ForMe, tiers=ctx.local_tiers() or None,
+                    claude_last=False)
+        return {"why": a.why[:120], "for_me": bool(a.for_me), "tier": ctx.last_answer.tier}
+
+    try:
+        got = ctx.step("for me?", judge)
+    except Exception:  # noqa: BLE001 - no model: answer as before (ignoring the user is the worse mistake)
+        return True, "couldn't check"
+    return bool(got.get("for_me", True)), str(got.get("why") or "")
+
+
 @workflow("ari", "think")
 def think(ctx: Context):
     """Ari's answer to one message, and the conversation's thread after it (argusd hands it back next time)."""
     text = str(ctx.input.get("text") or "").strip()
     if not text:
         raise PermanentError("nothing said")
+    if ctx.input.get("follow_up"):
+        mine, why = for_me(ctx, text)
+        if not mine:  # the TV, a call, someone else: no answer, and argusd drops the words from the chat
+            return {"reply": "", "ignored": True, "why": why, "used": [], "thread": ctx.input.get("thread")}
     out = _think(ctx, text)
     out["thread"] = thread_mod.update(ctx.input.get("thread"), message=text, out=out,
                                       topic=str(out.pop("topic", "") or ""))

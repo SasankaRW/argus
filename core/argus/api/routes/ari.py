@@ -446,6 +446,10 @@ def build_router(deps: Deps) -> APIRouter:
                              "busy": listener.get("busy") if time.time() - listener["seen"] < 75 else None,
                              "personality": argus.cfg.ari.personality, "call_me": argus.cfg.ari.call_me,
                              "plan_with_claude": argus.cfg.ari.plan_with_claude,
+                             # heard without "Hey Ari" right after an answer: Ari checks it was for it (the TV?)
+                             **({"follow_up": True, "heard": {"english": body.heard.get("accepted"),
+                                                              "lang": body.heard.get("top")}}
+                                if body.source == "voice" and (body.heard or {}).get("no_wake") else {}),
                              "tools": [t.brief() for t in tools.all().values() if t.for_ari]},
             needs=list(argus.cfg.models.needs), priority=PRIORITY_INTERACTIVE, source="helios",
             max_attempts=1)  # a reply that failed is said to have failed; trying again minutes later helps no one
