@@ -18,6 +18,7 @@ export const PAGES: Record<string, PageMeta> = {
   runs: { title: "Runs", sub: "Every job, step by step." },
   share: { title: "Share", sub: "Send a file, a link or a note to a device." },
   transfers: { title: "Transfers", sub: "Files moving between your devices, and what moved before." },
+  security: { title: "Security", sub: "What Argus and your machines expose, how risky it is, and what each plugin reaches." },
   power: { title: "Power", sub: "Wake, sleep and find your machines." },
   models: { title: "Models", sub: "Local models, Claude usage and levels." },
   settings: { title: "Settings", sub: "Tune Argus without touching files." },

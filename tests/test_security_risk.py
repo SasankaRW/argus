@@ -99,3 +99,12 @@ def test_selfcheck():
     assert checks["Every machine's sentry is reporting"]["detail"] == "silent: laptop"
     empty = {c["check"]: c for c in selfcheck.run({}, 8600, [], now)}
     assert empty["Every machine's sentry is reporting"]["ok"] is None
+
+
+def test_ports_one_row_per_port_widest_first():
+    rows = risk.ports(PC)
+    assert rows[0]["exposure"] == "all" and rows[-1]["exposure"] == "local"
+    rdp = [r for r in rows if r["port"] == 3389]
+    assert len(rdp) == 1 and rdp[0]["name"] == "Remote Desktop" and rdp[0]["exposure"] == "all"
+    assert next(r for r in rows if r["port"] == 11434) == {"port": 11434, "proto": "tcp", "exposure": "local",
+                                                          "program": "ollama", "name": "Ollama"}

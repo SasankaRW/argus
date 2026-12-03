@@ -42,6 +42,7 @@ const QueueView = lazy(() => import("./QueueView").then((m) => ({ default: m.Que
 const RulesView = lazy(() => import("./RulesView").then((m) => ({ default: m.RulesView })));
 const RunsView = lazy(() => import("./RunsView").then((m) => ({ default: m.RunsView })));
 const ShareView = lazy(() => import("./ShareView").then((m) => ({ default: m.ShareView })));
+const SecurityView = lazy(() => import("./Security").then((m) => ({ default: m.SecurityView })));
 const VoiceTrain = lazy(() => import("./VoiceTrain").then((m) => ({ default: m.VoiceTrain })));
 
 const DESK_PAD: FitPad = { top: "160px", right: "376px", bottom: "150px", left: "90px" };  // between the floating bars, the attention row, tools, side panel and timeline
@@ -58,13 +59,14 @@ const NAV: { id: string; label: string; icon: IconName }[] = [
   { id: "runs", label: "Runs", icon: "history" },
   { id: "share", label: "Share", icon: "ios_share" },
   { id: "transfers", label: "Transfers", icon: "swap_horiz" },
+  { id: "security", label: "Security", icon: "lock" },
   { id: "power", label: "Power", icon: "power_settings_new" },
   { id: "models", label: "Models", icon: "neurology" },
   { id: "logs", label: "Logs", icon: "terminal" },
   { id: "settings", label: "Settings", icon: "settings" },
 ];
 // The desktop rail, as on the board (design/material3/boards/Desktop.dc.html). The palette (Ctrl K) goes to every page in NAV.
-const RAIL_TOP = ["map", "inbox", "plugins", "transfers", "runs", "power", "models"];
+const RAIL_TOP = ["map", "inbox", "plugins", "transfers", "security", "runs", "power", "models"];
 const RAIL_BOTTOM = ["logs", "settings"];  // after the spacer
 const RAIL_LABEL: Record<string, string> = { map: "Map" };
 
@@ -108,7 +110,7 @@ export function App() {
   const [layout, setLayoutState] = useState<Layout>(loadLayout);  // the PC's home: map + tiles, or map + command bar
   const setLayout = (l: Layout) => { setLayoutState(l); saveLayout(l); };  // the phone's "waiting for you" sheet  // the phone's sideways full-screen map  // the map's inspector drawer with nothing selected (the overview)
   const [triedLogin, setTriedLogin] = useState(false);
-  const parse = (h: string) => (["livemap", "queue", "runs", "logs", "share", "transfers", "power", "ari", "plugins", "more", "inbox", "notifications", "models", "settings", "voice"].includes(h) || h.startsWith("rules/") || h.startsWith("plugins/") || h.startsWith("ari/") ? h : "map");
+  const parse = (h: string) => (["livemap", "queue", "runs", "logs", "share", "transfers", "security", "power", "ari", "plugins", "more", "inbox", "notifications", "models", "settings", "voice"].includes(h) || h.startsWith("rules/") || h.startsWith("plugins/") || h.startsWith("ari/") ? h : "map");
   const [rawView, setView] = useState<string>(() => parse(location.hash.slice(1)));
   const [details, setDetails] = useState(false);  // the desktop inspector card opened into the full details
   useEffect(() => {  // the share menu opens /helios/#share on a page that may already be open
@@ -283,6 +285,7 @@ export function App() {
           )
           : proot === "share" ? <ShareView onJob={(id) => setSel({ type: "job", id })} onDone={() => go("map")} />
           : proot === "transfers" ? <TransfersView live={sendLive} />
+          : proot === "security" ? <SecurityView />
           : proot === "queue" ? <QueueView events={a.events} onSelect={setSel} />
           : proot === "runs" ? <RunsView events={a.events} selected={null} onSelect={setSel} />
           : proot === "power" ? <PowerView events={a.events} onSelect={setSel} />
@@ -428,6 +431,7 @@ export function App() {
         )
         : view === "share" ? <ShareView onJob={(id) => { setSel({ type: "job", id }); go("runs"); }} onDone={() => go("map")} />
         : view === "transfers" ? <TransfersView live={sendLive} />
+        : view === "security" ? <SecurityView />
         : view === "logs" ? <LogsView />
         : view === "inbox" ? <InboxView events={a.events} onOpenChat={(c) => go(`ari/${c}`)} />
         : view === "notifications" ? <NotificationsView events={a.events} />

@@ -61,6 +61,16 @@ def build_router(deps: Deps) -> APIRouter:
                 "findings": risk.all_findings(reports),
                 "machines": await argus.store.read(lambda c: store.machines(c))}
 
+    @router.get("/security/ports", dependencies=guarded)
+    async def security_ports(machine: str) -> dict:
+        """One machine's listening ports with their widest exposure (all, lan, tailnet, virtual, local)."""
+        reports = await argus.store.read(lambda c: store.latest(c))
+        if machine not in reports:
+            raise HTTPException(status_code=404, detail=f"no sentry report from {machine}")
+        r = reports[machine]
+        return {"machine": machine, "ports": risk.ports(r), "firewall": r.get("firewall") or {},
+                "connections": len(r.get("connections") or [])}
+
     @router.get("/security/machines", dependencies=guarded)
     async def security_machines() -> dict:
         """Each machine's sentry: when it last reported (silent after 5 minutes), counts, firewall, errors."""
