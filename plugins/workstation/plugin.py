@@ -465,7 +465,7 @@ def browser_for(ctx: Context, desk: Desk) -> Any:
     channel = "msedge" if ctx.config.get("browser") == "edge" else "chrome"
     place = Placer(desk, lambda: ari_pids(profile))
     place()  # notes the window you're in before Ari's browser shows up
-    return AriBrowser.get(profile, channel, place=place)
+    return AriBrowser.get(profile, channel, place=place, group_tabs=bool(ctx.config.get("group_tabs", True)))
 
 
 def _browser_window(ctx: Context, desk: Desk) -> Win | None:

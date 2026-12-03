@@ -36,6 +36,7 @@ import re
 import threading
 import urllib.parse
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -239,6 +240,37 @@ class _Driver:
         return fut.result(timeout)
 
 
+# The extension that keeps Ari's tabs in one "Ari" group (ari_tabs/). Chrome 137+ ignores --load-extension, so it is
+# loaded over the DevTools pipe Playwright already uses (Extensions.loadUnpacked; no port is opened).
+TABS_EXTENSION = Path(__file__).with_name("ari_tabs")
+
+
+def launch_options(group_tabs: bool) -> dict:
+    """Playwright's launch_persistent_context arguments for Ari's browser (besides the profile and channel)."""
+    ignore = ["--enable-automation"]
+    args = ["--no-first-run", "--no-default-browser-check", "--disable-features=Translate"]
+    if group_tabs:
+        ignore.append("--disable-extensions")  # Playwright's default: no extension would run
+        args.append("--enable-unsafe-extension-debugging")  # lets the pipe load ari_tabs
+    return {"headless": False, "no_viewport": True,
+            "chromium_sandbox": True,  # Playwright turns the sandbox off by default; sites (Spotify, Google) then
+            # call the browser "less secure" and refuse the sign-in
+            "ignore_default_args": ignore, "args": args}
+
+
+def load_tab_group(ctx: Any) -> str | None:
+    """Loads ari_tabs into the running browser; the extension's id, or None (logged) if the browser refuses."""
+    browser = getattr(ctx, "browser", None)
+    if browser is None:
+        return None
+    try:
+        got = browser.new_browser_cdp_session().send("Extensions.loadUnpacked", {"path": str(TABS_EXTENSION)})
+    except Exception as e:  # noqa: BLE001 - an older Chrome, a policy, Edge: Ari's tabs just stay ungrouped
+        log.warning("Ari's tab group is off: the browser didn't load %s (%s)", TABS_EXTENSION.name, e)
+        return None
+    return str(got.get("id")) if isinstance(got, dict) and got.get("id") else None
+
+
 class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
     """One per worker process (`get`). `placed(before)` is called after the window appears, with the windows that
     existed before, so the Workstation plugin can move the new window there."""
@@ -247,13 +279,14 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
     _lock = threading.Lock()
 
     @classmethod
-    def get(cls, profile: str, channel: str, place: Callable[[], None] | None = None) -> AriBrowser:
+    def get(cls, profile: str, channel: str, place: Callable[[], None] | None = None,
+            group_tabs: bool = True) -> AriBrowser:
         with cls._lock:
             if cls._one is None or not cls._one.alive():
-                cls._one = AriBrowser(profile, channel, place)
+                cls._one = AriBrowser(profile, channel, place, group_tabs)
             return cls._one
 
-    def __init__(self, profile: str, channel: str, place: Callable[[], None] | None):
+    def __init__(self, profile: str, channel: str, place: Callable[[], None] | None, group_tabs: bool = True):
         try:
             import playwright.sync_api  # noqa: F401
         except ImportError:
@@ -266,12 +299,10 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
             from playwright.sync_api import sync_playwright
 
             self.pw = sync_playwright().start()
-            self.ctx = self.pw.chromium.launch_persistent_context(
-                profile, channel=channel, headless=False, no_viewport=True,
-                chromium_sandbox=True,  # Playwright turns the sandbox off by default; sites (Spotify, Google) then
-                # call the browser "less secure" and refuse the sign-in
-                ignore_default_args=["--enable-automation"],
-                args=["--no-first-run", "--no-default-browser-check", "--disable-features=Translate"])
+            self.ctx = self.pw.chromium.launch_persistent_context(profile, channel=channel,
+                                                                  **launch_options(group_tabs))
+            if group_tabs:
+                load_tab_group(self.ctx)
             self.ctx.on("page", lambda p: setattr(self, "page", p))  # a link that opened a new tab: work there
             self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
 

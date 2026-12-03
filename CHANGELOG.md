@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari's tabs:** the tabs in Ari's browser stay together in one purple "Ari" tab group (setting `group_tabs`, on by default).
+
 - **Docs:** what Ari got wrong in real use, the research behind the fixes, before and after scores, and a comparison of the models on the PC (docs/superpowers/specs/2026-12-03-smarter-ari-design.md).
 
 - **Ari understands everyday talk better:** one word no longer fills the tools Ari considers ("a new phone for 45k" reaches the money advisor, not 13 phone tools), "hear" and "afford" mean music and money, and "now for Tokyo" after a search searches again. Ari's test set gets 30 cases that sound like real speech.
