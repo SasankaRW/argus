@@ -243,6 +243,23 @@ class Decide(BaseModel):
     by: str | None = Field(None, max_length=60)
 
 
+class AddModel(BaseModel):
+    provider: str = Field(pattern="^(ollama|claude)$")
+    model: str | None = Field(None, max_length=100)
+    label: str | None = Field(None, max_length=60)
+    vision: bool = False
+
+
+class PullModel(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    label: str | None = Field(None, max_length=60)
+    vision: bool = False
+
+
+class AssignModels(BaseModel):
+    order: list[str] | None = Field(None, max_length=8)
+
+
 class ModelCall(BaseModel):
     worker: str | None = None
     job_id: str | None = None

@@ -727,7 +727,8 @@ def _run_task(ctx: Any, browser: Any, goal: str, *, shown: dict, start_url: str 
 
         def decide(task=task, ok=ok) -> dict:
             if getattr(browser, "sees", False):  # the window's picture with its numbered boxes: the vision model
-                return ctx.llm(PLAYBOOK, task, schema=Step, check=ok, tiers=["V1"], images=[browser.image()],
+                return ctx.llm(PLAYBOOK, task, schema=Step, check=ok,
+                               tiers=ctx.tiers_for("ari.vision", local=True) or ["V1"], images=[browser.image()],
                                claude_last=False).model_dump()
             return ctx.llm(PLAYBOOK, task, schema=Step, check=ok, tiers=ctx.local_tiers() or None,
                            claude_last=False).model_dump()

@@ -1435,7 +1435,8 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
 
             s = ctx.llm(CHAT + "\n\n" + who, json.dumps(said, ensure_ascii=False), on_text=partial,
                         schema=Chat, check=lambda s, _i: chat_ok(s), temperature=CHAT_TEMPERATURE,
-                        tiers=ctx.local_tiers() or None, claude_last=not private())
+                        tiers=ctx.tiers_for("ari.chat", local=private()) or ctx.local_tiers() or None,
+                        claude_last=not private())
             return {**s.model_dump(), "tier": ctx.last_answer.tier}
 
         try:
@@ -1538,7 +1539,8 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
                     ctx.progress("plugin.ari.partial", {"text": part, "mood": mood or "neutral"})
 
             s = ctx.llm(PLAYBOOK + "\n\n" + who, json.dumps(task, ensure_ascii=False), schema=Step, check=check,
-                        on_text=partial, tiers=model_order(text, ctx.local_tiers()) or None,
+                        on_text=partial, tiers=ctx.tiers_for("ari.tools", local=private())
+                        or model_order(text, ctx.local_tiers()) or None,
                         claude_last=not private(),
                         # the first pick is kept for the guidance loop: your "no, I meant" teaches it
                         learn_as=LEARN if i == 0 and not private() else None)

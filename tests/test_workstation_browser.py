@@ -56,6 +56,7 @@ def ctx(decisions: list[dict], approve: bool = True, answer: str | None = "", st
         input={}, dry_run=False, config={"never_touch": ["directfn"]}, asked=asked, approvals=[],
         store=SimpleNamespace(get=lambda k, d=None: st.get(k, d), set=lambda k, v: st.__setitem__(k, v), data=st),
         step=lambda name, fn, *a, **k: fn(*a, **k), llm=llm, local_tiers=lambda: ["T1"],
+        tiers_for=lambda work, local=False: None,
         approve=lambda *a, **k: (asked.append(("approve", a, k)), approve)[1],
         ask_me=lambda *a, **k: (asked.append(("ask", a, k)), None if answer is None else {"answer": answer})[1])
 

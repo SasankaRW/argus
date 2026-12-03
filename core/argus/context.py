@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
-from . import __version__
+from . import __version__, model_setup
 from . import settings as settings_mod
 from .activities import Activities
 from .apphealth import APPS, AppHealth
@@ -100,6 +100,8 @@ class Argus:
         self.pruned_events = 0
         self.weather = Weather()
         self.base_settings = settings_mod.base_values(cfg)  # argus.yaml's values, before Helios's overrides
+        self.base_tiers = set(cfg.models.tiers)  # argus.yaml's models, before the ones added in Helios
+        self.model_assign: dict[str, list[str]] = {}  # kind of work -> models (Helios > Models), sent with jobs
 
     def _app_targets(self) -> dict[str, tuple[str, str]]:
         """{plugin id: (address, API key)} of the apps to check: plugin loaded (not in plugins.off) with an address
@@ -129,6 +131,7 @@ class Argus:
         # Helios, Ari and the backups appear in events but nothing registered them: the live map shows them as boxes
         parts = (("helios", "app", "Helios"), ("ari", "app", "Ari"), ("backup", "service", "Backups"))
         await self.store.write(lambda conn: [ensure_component(conn, time.time(), *p) for p in parts])
+        await self.apply_model_setup()
         await self.models.register()
         await self.approvals.start()
         stopped_at = self.marker.start()
@@ -154,6 +157,13 @@ class Argus:
     def _setting_changed(self, key: str, value) -> None:
         if key == "backup.keep":
             self.backups.keep = value
+
+    async def apply_model_setup(self) -> None:
+        """Models added in Helios and which models each kind of work uses, over argus.yaml."""
+        data = await self.store.read(model_setup.load)
+        for why in model_setup.apply_tiers(self.cfg, self.base_tiers, data["tiers"]):
+            log.warning("model from Helios skipped", extra={"error": why})
+        self.model_assign = model_setup.for_jobs(self.cfg, data["assign"])
 
     async def apply_argus_settings(self) -> None:
         """Settings changed in Helios, over argus.yaml (a value that no longer passes is skipped and logged)."""

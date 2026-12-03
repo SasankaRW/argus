@@ -55,6 +55,8 @@ def build_router(deps: Deps) -> APIRouter:
                 job = await argus.jobs.claim(worker_id, body.capabilities, body.plugins, body.min_priority)
             if job is not None:
                 out = job_json(job, await argus.jobs.steps(job.id))
+                if argus.model_assign:  # Helios > Models: which models this kind of work uses
+                    out["models_assign"] = argus.model_assign
                 p = argus.plugin_host.plugins.get(job.plugin)
                 if p is not None:  # current settings (live, config): argusd may have restarted since register
                     out["plugin_info"] = p.info()
