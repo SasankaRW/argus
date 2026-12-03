@@ -226,3 +226,14 @@ def test_the_last_three_follow_ups():
     assert follow_on(tools, "is it up?", _after("find_notes", {"query": "recipes"})) is None
     assert follow_on(tools, "and the argus repo?", _after("what_changed_today", {})) == (
         "repo_status", {"name": "argus"})
+
+
+def test_turn_it_off_after_a_switch_is_that_switch_again():
+    """The one conversation the scripted set still missed: "turn it off" right after the torch went on."""
+    tools = {n: {} for n in ("phone_torch", "phone_dnd", "set_volume")}
+    torch = _after("phone_torch", {"state": "on"}, "Torch on.")
+    assert follow_on(tools, "turn it off", torch) == ("phone_torch", {"state": "off"})
+    assert follow_on(tools, "okay switch it back on", torch) == ("phone_torch", {"state": "on"})
+    assert follow_on(tools, "off", _after("phone_dnd", {"state": "on"})) == ("phone_dnd", {"state": "off"})
+    assert follow_on(tools, "turn it off and play some music", torch) is None  # more than the switch: the model
+    assert follow_on(tools, "turn it off", _after("set_volume", {"level": 30})) is None  # not a switch

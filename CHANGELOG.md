@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari:** "turn it off" right after the torch (or Do Not Disturb) turns that off.
+
 - **Health check:** warns when the embedding model (`nomic-embed-text`) isn't pulled. Without it, Ari picks tools and searches your notes by words only.
 
 - **Ari's memory:** Ari no longer keeps its own words as facts about you ("I can help you with..."), and a fuller wording of a fact replaces the older one instead of adding a near copy. Helios's memory list marks old ones that look wrong (`doubt`); nothing is deleted on its own.
