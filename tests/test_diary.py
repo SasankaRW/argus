@@ -354,4 +354,49 @@ def test_the_reminders_check_and_the_schedule():
     assert "mentioned_on" in check(dy.Reminders(reminders=[dy.Reminder(text="x", mentioned_on="2026-01-01")]), None)
     manifest = (ROOT / "plugins" / "diary" / "plugin.yaml").read_text(encoding="utf-8")
     assert 'workflow: reminders, cron: "0 4 * * *"' in manifest
-    assert "workflows: [tell, read, rewrite, tidy, reminders]" in manifest
+    assert "workflows: [tell, read, rewrite, tidy, reminders, notes]" in manifest
+    assert "{workflow: notes, cron: \"20 * * * *\"}" in manifest
+
+
+# ------------------------------------------------------------------ notes for Ari's memory
+
+
+def test_diary_notes_go_to_aris_memory_by_the_local_model_only(tmp_path, monkeypatch):
+    base, lh = fake_lifehub()
+    today, yday = seed_days(lh)
+    lh["diary"][yday]["said"].append({"at": "20:05", "text": "the fridge at Abans was 189,000"})
+    argus, _ = claude_setup(tmp_path, monkeypatch, base)
+    when = (dt.date.fromisoformat(yday) + dt.timedelta(days=1)).isoformat()
+    invented = {"notes": [{"text": "The fridge was 199,000", "kind": "price", "date": None}]}
+    answer = {"notes": [{"text": "Dentist tomorrow at 3:30", "kind": "event", "date": when},
+                        {"text": "The fridge at Abans was Rs 189,000", "kind": "price", "date": None}]}
+    with FakeOllama({MODEL: [invented, answer]}) as ol, Server(argus.open()) as srv:
+        cl = client(srv.url)
+        w = Worker(cl, "pc", capabilities=["desktop"], ollama_url=ol.url, watch_folders=False)
+        w.register()
+        r = run(cl, w, "notes")
+        assert r["state"] == "succeeded", r["error"]
+        assert r["result"]["days"] == 1 and len(r["result"]["kept"]) == 2
+        assert len(ol.requests) == 2  # the invented 199,000 was refused and asked again
+        facts = [m["fact"] for m in cl.get("/ari-memory")]
+        d = dt.date.fromisoformat(yday)
+        assert any(f.startswith(f"From my diary, {d.day} ") and "Dentist tomorrow at 3:30 (on " in f for f in facts)
+        assert any("Abans was Rs 189,000" in f for f in facts)
+        assert not claude_asked(tmp_path)
+        # nothing changed: the next run reads no day and asks no model
+        r2 = run(cl, w, "notes")
+        assert r2["state"] == "succeeded" and r2["result"] == {"days": 0, "kept": []} and len(ol.requests) == 2
+
+
+def test_memory_fact_says_where_and_when():
+    wedding = dy.memory_fact("2026-12-01", {"text": "Kasun's wedding next Saturday", "date": "2026-12-05"})
+    assert wedding == "From my diary, 1 Dec 2026: Kasun's wedding next Saturday (on Saturday 5 Dec 2026)"
+    paid = dy.memory_fact("2026-12-01", {"text": "Paid 12,500 for the car service", "date": "2026-12-01"})
+    assert paid == "From my diary, 1 Dec 2026: Paid 12,500 for the car service"
+
+
+def test_notes_check_refuses_bad_dates_and_invented_numbers():
+    check = dy.notes_check("the fridge was 189,000 on the 14th")
+    assert check(dy.Notes(notes=[{"text": "Fridge 189,000", "kind": "price"}]), None) is None
+    assert "weren't in the diary" in check(dy.Notes(notes=[{"text": "Fridge 199,000", "kind": "price"}]), None)
+    assert "YYYY-MM-DD" in check(dy.Notes(notes=[{"text": "Fridge", "kind": "price", "date": "14th"}]), None)

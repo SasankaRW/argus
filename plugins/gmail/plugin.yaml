@@ -3,21 +3,27 @@ name: Gmail
 version: 1.0.0
 kind: workflow
 argus_api: ">=1.0 <2.0"
-description: Ari reads your Gmail, read-only - who sent your new mail and what about, and one mail read out. You allow it once, in your own Chrome (your Sasanka profile). Your mail never goes to Claude.
+description: Ari reads your Gmail, read-only - who sent your new mail and what about, one mail read out, and important new mail told to you at once (dates go into your calendar). You allow it once, in your own Chrome (your Sasanka profile). Your mail never goes to Claude.
 runs_on: desktop
 needs: [session]          # Google's "Allow" page opens in your Chrome, on your desktop
 
-workflows: [new, read]
+triggers:
+  - schedule: {workflow: watch, cron: "*/5 * * * *"}   # important new mail to your phone, dates into your calendar
+  - manual: {workflow: watch, label: Look for important mail now}
+
+workflows: [new, read, watch]
 
 permissions:
   files: {read: [], write: [], delete: none}
-  models: []
+  models: [T1, T2]           # judging new mail: the local models only, never Claude
   network: [oauth2.googleapis.com, gmail.googleapis.com]
   secrets: [GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET]   # your Google Cloud OAuth client (Desktop app), in .env
 
 config:
   chrome_profile: {type: text, default: "Sasanka", label: The Chrome profile you allow it in (its name or email)}
   how_many: {type: int, default: 10, label: New mails Ari looks at}
+  watch: {type: bool, default: true, label: "Tell me about important new mail at once (every 5 minutes, promotions skipped)"}
+  events: {type: choice, choices: [auto, "off"], default: auto, label: "Put dates from important mail into my Google Calendar"}
 
 ari:
   tools:

@@ -164,6 +164,8 @@ If clicks do nothing (the app ignores them) and "mouse" is allowed: {"do": "mous
 real mouse once; the user may be asked first.
 "earlier_hints" are tips the user gave for this site or app before: follow them.
 "known_details" are things the user told you before (use them instead of asking again).
+"about_you" are facts the user asked Ari to remember (their name, address, phone, email...): fill fields from
+them when they clearly match; when a field needs something not there, or two facts disagree, ask.
 Look, act, check:
 - On your first step, write "plan": the few steps you'll take. Then follow "your_plan", adjusting it when the
   screen says otherwise.
@@ -627,7 +629,7 @@ def hints_key(page: dict) -> str:
 
 def _run_task(ctx: Any, browser: Any, goal: str, *, shown: dict, start_url: str | None = None, q: str = "",
               recipe_key: str | None = None, check: Callable[[], dict] | None = None, tag: str = "browse",
-              allow: tuple[str, ...] = ALL_STEPS) -> dict:
+              allow: tuple[str, ...] = ALL_STEPS, about_you: list[str] | None = None) -> dict:
     recipes = (ctx.store.get("recipes", {}) or {}) if ctx.store is not None and recipe_key else {}
     if recipe_key and recipe_key in recipes:
         r = recipes[recipe_key]
@@ -713,6 +715,8 @@ def _run_task(ctx: Any, browser: Any, goal: str, *, shown: dict, start_url: str 
         task = {"goal": goal, "address": page["url"], "title": page["title"], "page_text": page["text"],
                 "you_can_use": describe(page["items"]), "you_may": list(allow), "done_so_far": done[-8:],
                 "user_answers": answers, "known_details": known, "earlier_hints": hints.get(where) or []}
+        if about_you:
+            task["about_you"] = about_you[:12]
         if plan:
             task["your_plan"] = plan
         if thousand and page.get("picture"):

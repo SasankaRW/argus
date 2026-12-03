@@ -3,7 +3,7 @@ name: Google Calendar
 version: 1.0.0
 kind: workflow
 argus_api: ">=1.0 <2.0"
-description: Your Google Calendar events and the Sri Lanka holidays on the island's calendar page, read-only. Every 15 minutes it reads today and the next 30 days and keeps the last good answer, so the island works offline. You allow it once, in your own Chrome, with the same Google Cloud client as Gmail.
+description: Your Google Calendar events and the Sri Lanka holidays on the island's calendar page, and events added when you (or an important mail) ask. Every 15 minutes it reads today and the next 30 days and keeps the last good answer, so the island works offline. You allow it once, in your own Chrome, with the same Google Cloud client as Gmail.
 runs_on: desktop
 needs: [session]          # Google's "Allow" page opens in your Chrome, on your desktop
 
@@ -12,7 +12,7 @@ triggers:
   - manual: {workflow: connect, label: Connect Google Calendar}
   - manual: {workflow: sync, label: Refresh now}
 
-workflows: [sync, connect]
+workflows: [sync, connect, add_event]
 
 permissions:
   files: {read: [], write: [], delete: none}
@@ -24,3 +24,18 @@ config:
   chrome_profile: {type: text, default: "Sasanka", label: The Chrome profile you allow it in (its name or email)}
   calendars: {type: list, default: ["all", "en.lk#holiday@group.v.calendar.google.com"], label: "Calendars to read, one id per line (all = every calendar ticked in Google Calendar; primary = your main one; a holiday calendar's id contains #holiday@)"}
   days: {type: int, default: 30, label: How many days ahead to read}
+
+ari:
+  tools:
+    - name: add_calendar_event
+      description: "Add an event to the user's Google Calendar (\"put the dentist on Thursday at 4 in my calendar\").
+        Work out the date as YYYY-MM-DD; leave start empty for an all-day event."
+      workflow: add_event
+      input:
+        title: {type: string, description: what the event is}
+        date: {type: string, description: "the day, YYYY-MM-DD"}
+        start: {type: string, description: "start time HH:MM (24-hour), or empty for all day"}
+        end: {type: string, description: "end time HH:MM, if said"}
+        place: {type: string, description: "where, if said"}
+        notes: {type: string, description: "anything else worth keeping with it"}
+      required: [title, date]

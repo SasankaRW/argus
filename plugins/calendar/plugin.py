@@ -34,7 +34,8 @@ from argus import gcal
 from argus.worker import Context, PermanentError, workflow
 
 PLUGIN = "calendar"
-SCOPE = "https://www.googleapis.com/auth/calendar.readonly"
+# reading every calendar, and adding events to yours (from important mails, or when you ask Ari)
+SCOPE = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events"
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN = "https://oauth2.googleapis.com/token"  # noqa: S105 - Google's token address, not a secret
 API = "https://www.googleapis.com/calendar/v3/calendars"
@@ -324,5 +325,104 @@ def sync(ctx: Context):
 
 @workflow(PLUGIN, "connect")
 def connect(ctx: Context):
-    """"Connect Google Calendar" in Helios: with no key yet, opens Google's page in your Chrome; else reads now."""
+    """"Connect Google Calendar" in Helios: with no key yet (or one that can't add events yet), opens Google's page
+    in your Chrome; else reads now."""
+    if not ctx.dry_run and ctx.store is not None and ctx.store.get("needs_write"):
+        try:
+            _client(ctx)
+        except PermanentError as e:
+            return {"done": False, "problem": str(e)}
+        start_allow(ctx, getattr(ctx, "open_in_chrome", None) or open_in_chrome)
+        who = ctx.config.get("chrome_profile") or "your"
+        msg = f"Google's page is open in your Chrome ({who}): click Allow (tick adding events), then press Refresh now."
+        save_status(ctx, "needs_connect", msg)
+        return {"done": False, "allow": True, "problem": msg}
     return sync_now(ctx, allow=True)
+
+
+# ---------------------------------------------------------------- adding an event (from a mail, or when you ask)
+
+EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
+NEEDS_WRITE = ("I can read your calendar but not add to it yet. In Helios, press Connect Google Calendar and allow "
+               "Argus to add events (one time).")
+
+
+def event_body(title: str, date: str, start: str = "", end: str = "", place: str = "", notes: str = "",
+               tz_offset: str | None = None) -> dict:
+    """Google Calendar's event for a title and a day, with a start (and end) time or all day. Raises ValueError for
+    a bad date or time."""
+    day = datetime.strptime(date.strip(), "%Y-%m-%d").date()
+    body: dict[str, Any] = {"summary": title.strip()[:200]}
+    if place.strip():
+        body["location"] = place.strip()[:200]
+    if notes.strip():
+        body["description"] = notes.strip()[:2000]
+    if not start.strip():
+        body["start"] = {"date": day.isoformat()}
+        body["end"] = {"date": (day + timedelta(days=1)).isoformat()}
+        return body
+    off = tz_offset if tz_offset is not None else datetime.now().astimezone().strftime("%z")
+    off = f"{off[:3]}:{off[3:]}" if len(off) == 5 else off
+    s = datetime.strptime(f"{day.isoformat()} {start.strip()}", "%Y-%m-%d %H:%M")
+    e = datetime.strptime(f"{day.isoformat()} {end.strip()}", "%Y-%m-%d %H:%M") if end.strip() else \
+        s + timedelta(hours=1)
+    if e <= s:
+        e = s + timedelta(hours=1)
+    body["start"] = {"dateTime": s.strftime("%Y-%m-%dT%H:%M:00") + off}
+    body["end"] = {"dateTime": e.strftime("%Y-%m-%dT%H:%M:00") + off}
+    return body
+
+
+def event_key(title: str, date: str, start: str = "") -> str:
+    return hashlib.sha256(f"{' '.join(title.lower().split())}|{date}|{start}".encode()).hexdigest()[:16]
+
+
+def insert_event(ctx: Context, key: str, body: dict) -> dict:
+    status, raw = ctx.http.request("POST", EVENTS, json_body=body, headers={"Authorization": f"Bearer {key}"})
+    if status in (401, 403) and gcal.needs_new_key(status, raw):
+        return {"auth": True}
+    if status >= 400:
+        return {"error": gcal.explain(status, raw)}
+    got = json.loads(raw or b"{}")
+    return {"id": got.get("id"), "link": got.get("htmlLink")}
+
+
+@workflow(PLUGIN, "add_event")
+def add_event(ctx: Context):
+    """An event in your Google Calendar: from an important mail (the Gmail watcher), or when you ask Ari ("put the
+    dentist on Thursday at 4 in my calendar"). The same event twice is added once."""
+    inp = ctx.input
+    title = " ".join(str(inp.get("title") or "").split())
+    date = str(inp.get("date") or "").strip()
+    start, end = str(inp.get("start") or "").strip(), str(inp.get("end") or "").strip()
+    if not title or not date:
+        raise PermanentError("what is the event, and on which day (YYYY-MM-DD)?")
+    try:
+        body = event_body(title, date, start, end, str(inp.get("place") or ""), str(inp.get("notes") or ""))
+    except ValueError:
+        raise PermanentError("the day must be YYYY-MM-DD and times HH:MM (24-hour)") from None
+    if ctx.dry_run:
+        return {"would_add": body, "dry_run": True}
+    k = event_key(title, date, start)
+    added = dict((ctx.store.get("added", {}) if ctx.store is not None else {}) or {})
+    if k in added:
+        return {"done": True, "already": True, "title": title, "date": date, "link": added[k].get("link")}
+    try:
+        _client(ctx)
+    except PermanentError as e:
+        return {"done": False, "problem": str(e)}
+    key = access_token(ctx)  # not a step: a job's steps are shown in Helios
+    if not key:
+        return {"done": False, "problem": "Google Calendar isn't connected: press Connect Google Calendar in Helios."}
+    got = ctx.step("add", insert_event, ctx, key, body)
+    if got.get("auth"):  # the key we have only reads: a new Allow with the events scope fixes it
+        if ctx.store is not None:
+            ctx.store.set("needs_write", True)
+        return {"done": False, "allow": True, "problem": NEEDS_WRITE}
+    if got.get("error"):
+        return {"done": False, "problem": got["error"]}
+    if ctx.store is not None:
+        added[k] = {"id": got.get("id"), "link": got.get("link"), "at": time.time()}
+        ctx.store.set("added", dict(list(added.items())[-300:]))
+        ctx.store.set("needs_write", False)
+    return {"done": True, "title": title, "date": date, "start": start or None, "link": got.get("link")}
