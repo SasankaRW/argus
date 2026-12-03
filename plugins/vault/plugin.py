@@ -18,6 +18,11 @@ picture) or Life Hub's quick add ("learn: ..."). Then:
   Claude with web search: summary, key ideas, explanation, examples, mistakes, questions, sources. Your own text
   stays in the note, folded under "My original notes". Unmarked notes never leave this machine.
 
+Kept tidy: one topic note per broad subject (the filer sees every topic), the same words never added twice, a
+note that is being edited or synced filed a little later rather than lost, a question nobody answered filed at the
+best guess and listed in `Maps/To check.md`, and the area maps and `Maps/Vault map.canvas` drawn again after every
+new topic.
+
 Existing notes are only changed through ctx.files.replace_text: never one you (or a sync) touched in the last 2
 minutes, and the old version is kept in ~/.argus-trash/versions first.
 """
@@ -47,8 +52,11 @@ TOPICS, MAPS, SOURCES, ATTACH = "Topics", "Maps", "Sources", "Attachments"
 RECENT = 120  # seconds: a note changed this recently is being edited (or just synced); leave it for now
 LEFTOVER = 600  # Inbox notes older than this that nobody is filing are picked up by tidy
 SURE = 0.6  # T1's confidence below this: ask where it goes (filing: auto)
-CLOSE = 0.35  # similarity for "related" (embeddings)
-CLOSE_WORDS = 0.15  # the same, from shared words when there are no embeddings
+CLOSE = 0.55  # similarity for "related" (embeddings): really the same subject, not just the same language
+CLOSE_WORDS = 0.3  # the same from shared words (no embeddings): and only within one area
+TOPICS_SHOWN = 150  # every topic note is shown to the filer (title, area, summary), up to this many
+CANVAS = "Maps/Vault map.canvas"  # the visual map Obsidian opens (areas as groups, topics, their links)
+TO_CHECK = "Maps/To check.md"  # notes filed on their own because your answer didn't come
 UA = {"User-Agent": "Mozilla/5.0 (Argus notes vault)", "Accept": "text/html,application/xhtml+xml"}
 BAD_NAME = re.compile(r'[\\/:*?"<>|#^\[\]]+')
 
@@ -194,6 +202,18 @@ def note_text(ctx: Context, n: dict, limit: int = 1500) -> str:
     return body[:limit]
 
 
+def topic_summary(ctx: Context, n: dict) -> str:
+    """What a topic note is about: its summary in the front matter, else its first line of text."""
+    try:
+        meta, body = split_fm(ctx.files.read_text(n["path"], limit=4000))
+    except OSError:
+        return ""
+    if str(meta.get("summary") or "").strip():
+        return str(meta["summary"])[:120]
+    lines = [x for x in body.splitlines() if x.strip() and not x.startswith(("#", ">", "-"))]
+    return lines[0][:120] if lines else ""
+
+
 WORD = re.compile(r"[a-z0-9]{3,}")
 
 
@@ -294,13 +314,17 @@ class Place(BaseModel):
     confidence: float = 0.5
 
 
-PLACE = """You file notes into the user's Obsidian vault of things they learn. You get a new note (its text and,
-if the user gave one, a topic hint), the vault's areas and the closest existing topic notes. Decide where it goes:
-- "add": it is about the same subject as one existing topic note: set "note" to that note's title, exactly as given.
-- "new": a new topic: "area" is one of the existing areas if one fits, otherwise a short new area (1-3 words, Title
-  Case, broad, e.g. "Machine Learning", "Docker", "Personal Finance"); "title" is the topic (1-6 words, Title Case,
-  no dates, no area name in it).
-Prefer adding to an existing note when it is clearly the same subject, and an existing area over a new one.
+PLACE = """You file notes into the user's Obsidian vault. The vault is organised by broad subjects: one topic note
+collects everything about one subject over time, as dated sections. You get a new note (its text and, if the user
+gave one, a topic hint), the vault's areas, every topic note ("topics": title, area, what it is about) and the
+closest ones by meaning ("closest_notes"). Decide where it goes:
+- "add": its subject is already covered by a topic note: set "note" to that note's title, exactly as given. Prefer
+  this. A restaurant or a meal goes to the food topic, opening hours of a clinic to the topic about that clinic or
+  medical visits, a work bug to the topic about that system.
+- "new": only when no topic covers its subject. "title" names a broad subject that later notes can join (1-4
+  words, Title Case, e.g. "Food and Restaurants", "Trading Gateway", "Medical Visits", "Docker"), never one
+  incident, one item or one date. "area" is one of the existing areas if one fits, otherwise a short new area
+  (1-3 words, Title Case, broad, e.g. "Machine Learning", "Personal Finance").
 "tags": 1-3 short lowercase tags. "summary": one plain line (at most 100 characters) on what the note is about.
 "confidence": 0 to 1, how sure you are of the place. Answer in JSON only."""
 
@@ -374,14 +398,16 @@ def decide(ctx: Context, cap: dict) -> dict:
     known = areas(ctx)
     cands = [{"title": n["title"], "area": n["area"], "similarity": n["score"],
               "start": note_text(ctx, n, 300)} for n in near]
-    task = {"note": cap["body"][:4000], "topic_hint": hint or None, "areas": known, "closest_notes": cands}
+    every = [{"title": n["title"], "area": n["area"], "about": topic_summary(ctx, n)} for n in notes][:TOPICS_SHOWN]
+    task = {"note": cap["body"][:4000], "topic_hint": hint or None, "areas": known, "topics": every,
+            "closest_notes": cands}
     try:
-        p = ask_model(ctx, PLACE, task, schema=Place, check=place_check([n["title"] for n in near], known),
+        p = ask_model(ctx, PLACE, task, schema=Place, check=place_check([n["title"] for n in notes], known),
                       subject=cap["path"])
     except EscalationExhausted:
         p = Place(action="new", area=hint or (near[0]["area"] if near else "Inbox"), title=cap["title"] or "Note",
                   confidence=0.0)
-    by_title = {n["title"].lower(): n for n in near}
+    by_title = {n["title"].lower(): n for n in notes}
     target = by_title.get((p.note or "").strip().lower()) if p.action == "add" else None
     area = clean_title(target["area"] if target else p.area, 40)
     title = target["title"] if target else clean_title(p.title) or cap["title"] or "Note"
@@ -394,6 +420,7 @@ def decide(ctx: Context, cap: dict) -> dict:
             else:
                 title = f"{title} ({area})"
     related = [n["title"] for n in near if n["score"] >= (CLOSE_WORDS if n.get("words") else CLOSE)
+               and (not n.get("words") or n["area"].lower() == area.lower())  # shared words: same area only
                and (not target or n["rel"] != target["rel"])][:3]
     why = []
     if p.confidence < SURE:
@@ -413,15 +440,18 @@ def confirm(ctx: Context, cap: dict, plan: dict) -> dict | None:
     pending = ctx.store.get("pending") or {}
     pending[cap["name"]] = time.time()
     ctx.store.set("pending", pending)
-    ans = ctx.ask_me(f"Where should \"{cap['title'][:60]}\" go?",
-                     {"area": plan["area"], "title": plan["title"], "add_to": current},
-                     summary=[cap["body"][:300], "Add to an existing note: put its title in add_to. "
-                              "Empty add_to: a new note (area / title).",
-                              *([f"Close notes: {', '.join(plan['related'])}"] if plan["related"] else []),
-                              *([f"Why I ask: {plan['why']}"] if plan["why"] else [])])
+    d = ctx.approve("entry", f"Where should \"{cap['title'][:60]}\" go?",
+                    {"area": plan["area"], "title": plan["title"], "add_to": current},
+                    summary=[cap["body"][:300], "Add to an existing note: put its title in add_to. "
+                             "Empty add_to: a new note (area / title).",
+                             *([f"Close notes: {', '.join(plan['related'])}"] if plan["related"] else []),
+                             *([f"Why I ask: {plan['why']}"] if plan["why"] else [])])
     pending = ctx.store.get("pending") or {}
     pending.pop(cap["name"], None)
     ctx.store.set("pending", pending)
+    if d is not None and not d and getattr(d, "state", "") == "expired":  # no answer came: my best guess, to check
+        return {**plan, "unchecked": True}
+    ans = dict(d.fields) if d else None
     if ans is None:
         left = ctx.store.get("left") or []
         ctx.store.set("left", sorted(set(left) | {cap["name"]})[-500:])
@@ -443,7 +473,11 @@ def confirm(ctx: Context, cap: dict, plan: dict) -> dict | None:
 # ------------------------------------------------------------------ writing
 
 class Busy(Exception):  # noqa: N818
-    """A note was changed a moment ago (you, or Syncthing). An ordinary error: the job tries again later."""
+    """A note was changed a moment ago (you, or Syncthing). The capture stays in the Inbox; tidy files it later."""
+
+
+class AlreadyThere(Exception):  # noqa: N818
+    """The topic note already has these words: the capture is done without adding them again."""
 
 
 def fresh(ctx: Context, path: str) -> float:
@@ -460,8 +494,9 @@ def capture_sources(cap: dict) -> list[str]:
 
 
 def write_new(ctx: Context, cap: dict, plan: dict) -> str:
-    meta = {"area": plan["area"], "tags": plan["tags"], "created": today(), "updated": today(),
-            "sources": capture_sources(cap), "status": "seed", "enhance": bool(cap["meta"].get("enhance"))}
+    meta = {"area": plan["area"], "tags": plan["tags"], "summary": plan.get("summary") or "", "created": today(),
+            "updated": today(), "sources": capture_sources(cap), "status": "seed",
+            "enhance": bool(cap["meta"].get("enhance"))}
     body = f"# {plan['title']}\n\n{cap['body']}\n"
     if plan["related"]:
         body = add_related(body, plan["related"])
@@ -472,7 +507,10 @@ def write_new(ctx: Context, cap: dict, plan: dict) -> str:
 def write_add(ctx: Context, cap: dict, plan: dict) -> str:
     path = str(vault() / plan["note"])
     mtime = fresh(ctx, path)
-    meta, body = split_fm(ctx.files.read_text(path))
+    text = ctx.files.read_text(path)
+    if already_there(text, cap["body"]):  # the diary re-sends what you learned when a day is rewritten
+        raise AlreadyThere(path)
+    meta, body = split_fm(text)
     stamp = today()
     heading = stamp if not cap["title"] or cap["title"].lower() == plan["title"].lower() else f"{stamp} {cap['title']}"
     body = add_section(body, heading, cap["body"])
@@ -487,6 +525,21 @@ def write_add(ctx: Context, cap: dict, plan: dict) -> str:
         meta["status"] = "growing"
     ctx.files.replace_text(path, dump_fm(meta) + "\n" + body.lstrip("\n"), expect_mtime=mtime)
     return path
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+
+def said_core(body: str) -> str:
+    """What a capture says, for spotting the same note twice: the words in its "What I said" quote, else its text."""
+    quoted = [x[1:].strip() for x in body.splitlines() if x.startswith(">") and not x.startswith("> [!")]
+    return _plain(" ".join(quoted) if quoted else body)
+
+
+def already_there(note_text_: str, body: str) -> bool:
+    core = said_core(body)
+    return len(core) >= 12 and core in _plain(note_text_)
 
 
 def link_back(ctx: Context, title: str, related: list[str]) -> list[str]:
@@ -512,6 +565,7 @@ def link_back(ctx: Context, title: str, related: list[str]) -> list[str]:
 
 
 def add_to_map(ctx: Context, area: str, title: str, summary: str) -> None:
+    """A new area gets its map and a link on Home; the map's list itself comes from rebuild_maps."""
     path = vault() / MAPS / f"{area} map.md"
     if not ctx.files.exists(path):
         ctx.files.write_text(path, f"# {area}\n\nEverything in {area}, newest last.\n\n")
@@ -519,6 +573,114 @@ def add_to_map(ctx: Context, area: str, title: str, summary: str) -> None:
         if ctx.files.exists(home):
             ctx.files.append_text(home, f"- [[{area} map|{area}]]\n")
     ctx.files.append_text(path, f"- [[{title}]]" + (f" – {summary}" if summary else "") + "\n")
+
+
+def note_to_check(ctx: Context, title: str, what: str) -> None:
+    path = vault() / TO_CHECK
+    if not ctx.files.exists(path):
+        ctx.files.write_text(path, "# To check\n\nFiled on their own because your answer didn't come. Move them if "
+                                   "they're in the wrong place, then delete the line.\n\n")
+    ctx.files.append_text(path, f"- {today()}: \"{what[:80]}\" went to [[{title}]]\n")
+
+
+AREA_COLORS = ("4", "5", "6", "3", "2", "1")  # Obsidian's canvas colours: green, cyan, purple, yellow, orange, red
+
+
+def related_of(body: str) -> list[str]:
+    span = related_span(body)
+    if not span:
+        return []
+    return re.findall(r"\[\[([^\]|#]+)", body[span[0]:span[1]])
+
+
+def map_model(ctx: Context) -> dict[str, list[dict]]:
+    """Every topic note by area: title, summary, created, and the notes in its Related section."""
+    out: dict[str, list[dict]] = {}
+    for n in topic_notes(ctx):
+        try:
+            meta, body = split_fm(ctx.files.read_text(n["path"], limit=200_000))
+        except OSError:
+            continue
+        out.setdefault(n["area"], []).append({
+            "title": n["title"], "rel": n["rel"], "summary": topic_summary(ctx, n),
+            "created": str(meta.get("created") or ""), "related": related_of(body)})
+    for area in out:
+        out[area].sort(key=lambda t: (t["created"], t["title"].lower()))
+    return dict(sorted(out.items()))
+
+
+def canvas_json(model: dict[str, list[dict]]) -> dict:
+    """Obsidian's JSON Canvas: Home on top, one coloured group per area with its topic notes in it, and a line for
+    every Related link between two topics."""
+    w, h, gap, cols, space = 300, 110, 30, 2, 120
+    gw = cols * (w + gap) + gap
+    x = -(len(model) * (gw + space) - space) // 2  # the areas side by side, centred under Home
+    nodes: list[dict] = [{"id": "home", "type": "file", "file": "Home.md", "x": -180, "y": -280, "width": 360,
+                          "height": 160}]
+    edges: list[dict] = []
+    ids: dict[str, str] = {}
+    for i, (area, topics) in enumerate(model.items()):
+        rows = max(1, math.ceil(len(topics) / cols))
+        gh = rows * (h + gap) + gap + 40
+        gid = f"area-{i}"
+        color = AREA_COLORS[i % len(AREA_COLORS)]
+        nodes.append({"id": gid, "type": "group", "label": area, "x": x, "y": 0, "width": gw, "height": gh,
+                      "color": color})
+        nodes.append({"id": f"map-{i}", "type": "file", "file": f"{MAPS}/{area} map.md", "x": x + gw // 2 - 110,
+                      "y": -90, "width": 220, "height": 60, "color": color})
+        edges.append({"id": f"e-home-{i}", "fromNode": "home", "fromSide": "bottom", "toNode": f"map-{i}",
+                      "toSide": "top"})
+        for j, t in enumerate(topics):
+            tid = f"t-{i}-{j}"
+            ids[t["title"].lower()] = tid
+            nodes.append({"id": tid, "type": "file", "file": t["rel"], "x": x + gap + (j % cols) * (w + gap),
+                          "y": 40 + gap + (j // cols) * (h + gap), "width": w, "height": h, "color": color})
+        x += gw + space
+    seen: set[tuple[str, str]] = set()
+    for topics in model.values():
+        for t in topics:
+            a = ids[t["title"].lower()]
+            for r in t["related"]:
+                b = ids.get(r.strip().lower())
+                if b and a != b and (b, a) not in seen and (a, b) not in seen:
+                    seen.add((a, b))
+                    edges.append({"id": f"e-{a}-{b}", "fromNode": a, "toNode": b})
+    return {"nodes": nodes, "edges": edges}
+
+
+def map_page(area: str, topics: list[dict]) -> str:
+    lines = [f"# {area}", "", f"Everything in {area}, newest last.", ""]
+    lines += [f"- [[{t['title']}]]" + (f" – {t['summary']}" if t["summary"] else "") for t in topics]
+    return "\n".join(lines) + "\n"
+
+
+def rebuild_maps(ctx: Context) -> dict:
+    """The area maps (each topic with what it's about) and the canvas, written again from the notes as they are."""
+    model = map_model(ctx)
+    for area, topics in model.items():
+        path = vault() / MAPS / f"{area} map.md"
+        page = map_page(area, topics)
+        if ctx.files.exists(path):
+            try:
+                mtime = fresh(ctx, str(path))
+            except Busy:
+                continue
+            if ctx.files.read_text(path) != page:
+                ctx.files.replace_text(path, page, expect_mtime=mtime)
+        else:
+            ctx.files.write_text(path, page)
+    canvas = vault() / CANVAS
+    text = json.dumps(canvas_json(model), indent=1)
+    if ctx.files.exists(canvas):
+        try:
+            mtime = fresh(ctx, str(canvas))
+            if ctx.files.read_text(canvas) != text:
+                ctx.files.replace_text(canvas, text, expect_mtime=mtime)
+        except Busy:
+            pass
+    else:
+        ctx.files.write_text(canvas, text)
+    return {"areas": len(model), "topics": sum(len(t) for t in model.values())}
 
 
 def file_one(ctx: Context, path: str, n: int = 0) -> dict:
@@ -543,13 +705,23 @@ def file_one(ctx: Context, path: str, n: int = 0) -> dict:
     def write():
         if not ctx.files.exists(cap["path"]):
             return {"skipped": cap["name"], "why": "already gone"}
-        if plan["action"] == "add":
-            where = write_add(ctx, cap, plan)
-        else:
-            where = write_new(ctx, cap, plan)
-            add_to_map(ctx, plan["area"], plan["title"], plan["summary"])
+        try:
+            if plan["action"] == "add":
+                where = write_add(ctx, cap, plan)
+            else:
+                where = write_new(ctx, cap, plan)
+                add_to_map(ctx, plan["area"], plan["title"], plan["summary"])
+        except Busy as e:  # the note is being edited or synced: tidy files this one in a few minutes
+            return {"later": cap["name"], "why": str(e)}
+        except AlreadyThere as e:
+            ctx.files.move(cap["path"], vault() / DONE / cap["name"])
+            return {"skipped": cap["name"], "why": f"already in {Path(str(e)).stem}"}
         linked = link_back(ctx, plan["title"], plan["related"])
         ctx.files.move(cap["path"], vault() / DONE / cap["name"])
+        if plan.get("unchecked"):
+            note_to_check(ctx, plan["title"], cap["title"])
+        if plan["action"] == "new":
+            rebuild_maps(ctx)
         return {"note": Path(where).relative_to(vault()).as_posix() if not ctx.dry_run else where,
                 "action": plan["action"], "area": plan["area"], "title": plan["title"], "linked": linked,
                 "dry_run": ctx.dry_run}
@@ -928,6 +1100,8 @@ def leftovers(ctx: Context) -> list[str]:
 def tidy(ctx: Context):
     if not ctx.files.is_dir(vault()):
         raise PermanentError("no ~/Vault on this machine yet (scripts/vault-setup.ps1 makes it)")
+    if not ctx.files.exists(vault() / CANVAS) and topic_notes(ctx):
+        ctx.step("map", rebuild_maps, ctx)
     rows = ctx.step("life hub", lifehub_notes, ctx)
     for r in rows:
         ctx.step(f"take {r['uid']}", take_from_lifehub, ctx, r)
