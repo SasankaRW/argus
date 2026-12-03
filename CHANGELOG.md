@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Models in Helios:** add a model (already in Ollama, downloaded by name on the PC with progress, or Claude) and choose which models each kind of work uses, in order (Ari's chat, tools and vision, each plugin, everything else). Private work and pictures stay on your machines.
+
 - **Security:** every open port, grouped by who can reach it; Security is in the phone's More list.
 
 - **Security tab in Helios:** Argus's own checks, what to look at (serious first), each machine's ports with how exposed they are, and each plugin's connections. Fixes come next.

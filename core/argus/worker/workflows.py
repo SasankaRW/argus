@@ -225,6 +225,8 @@ class Context:
         self.data_dir: Any = None  # a folder on this machine that only this plugin uses (its index, caches)
         self.emit: Callable[..., None] = lambda name, **data: None
         self._allowed_tiers: list[str] | None = None  # None: any tier
+        self._assign: dict[str, list[str]] = {}  # Helios > Models: kind of work -> models, sent with the job
+        self._assigned = False  # this job's chain came from there (then a local-only call never reaches Claude)
         self.shared: Callable[[str], bytes] | None = None  # a shared file's bytes, for jobs from Helios > Share
         self.shared_backup: Callable[[str], bytes] | None = None  # built-in backup copy only
         self._unsent: list = []  # plugin events waiting to be sent (set by the worker)
@@ -290,6 +292,8 @@ class Context:
         """
         if self._router is None:
             raise RuntimeError("this worker has no model configuration (is it connected to argusd?)")
+        if self._assigned and not tiers and not claude_last:  # kept local today: Helios's order can't add Claude
+            tiers = [t for t in self._router.chain if not self._is_claude(t)] or None
         if self._allowed_tiers is not None:
             tiers = [t for t in (tiers or self._router.chain) if t in self._allowed_tiers]
             if not tiers:
@@ -383,12 +387,26 @@ class Context:
         except Exception as e:  # noqa: BLE001
             self.log.debug("progress not sent", extra={"error": str(e)[:200]})
 
+    def _is_claude(self, tier: str) -> bool:
+        return getattr(self._router.providers.get(tier), "kind", "") == "claude" if self._router else False
+
     def local_tiers(self) -> list[str]:
         """The chain without Claude (the models on your machines), within what the plugin may use."""
         if self._router is None:
             return []
-        tiers = [t for t in self._router.chain if getattr(self._router.providers.get(t), "kind", "") != "claude"]
-        return [t for t in tiers if self._allowed_tiers is None or t in self._allowed_tiers] or tiers[:1]
+        tiers = [t for t in self._router.chain if not self._is_claude(t)]
+        local = [t for t in tiers if self._allowed_tiers is None or t in self._allowed_tiers] or tiers[:1]
+        if not local:  # none of the chosen local models is on this worker: any local one, never Claude
+            local = [t for t in sorted(self._router.providers) if not self._is_claude(t)][:1]
+        return local
+
+    def tiers_for(self, work: str, *, local: bool = False) -> list[str] | None:
+        """The models picked in Helios > Models for a kind of work (e.g. "ari.chat"), in order, or None: keep
+        today's. `local`: without Claude (private work, pictures)."""
+        order = [t for t in self._assign.get(work) or [] if self._router is None or t in self._router.providers]
+        if local:
+            order = [t for t in order if not self._is_claude(t)]
+        return order or None
 
     def _claude_tier(self) -> str | None:
         if self._router is None:

@@ -10,9 +10,10 @@ import urllib.request
 from fastapi import APIRouter, HTTPException, Query
 
 from ... import calls as calls_mod
+from ... import model_setup
 from ... import usage as usage_mod
-from ..schemas import ClaudeAuth, ModelCall, ModelResult
-from ._deps import Deps
+from ..schemas import AddModel, AssignModels, ClaudeAuth, ModelCall, ModelResult, PullModel
+from ._deps import Deps, job_json
 
 
 def build_router(deps: Deps) -> APIRouter:
@@ -122,5 +123,131 @@ def build_router(deps: Deps) -> APIRouter:
         st = await argus.models.report(tier, body.ok, latency_ms=body.latency_ms, error=body.error,
                                        job_id=body.job_id)
         return {"state": st["state"]}
+
+    # -------------------------------------------------------------- models and their work, from Helios
+
+    adding = asyncio.Lock()  # two adds at once would pick the same name
+
+    def plugin_infos() -> list[dict]:
+        return [p.info() for p in argus.plugin_host.plugins.values()]
+
+    async def setup_view() -> dict:
+        data = await argus.store.read(model_setup.load)
+        cfg = argus.cfg
+        models = [{"name": k, "provider": t.provider, "model": t.model, "label": argus.models.label(k),
+                   "group": t.group, "vision": model_setup.is_vision(k), "added": k not in argus.base_tiers}
+                  for k, t in cfg.models.tiers.items()]
+        return {"models": models, "chain": list(cfg.models.chain),
+                "work": model_setup.work_rows(cfg, plugin_infos(), data["assign"])}
+
+    @router.get("/models/setup", dependencies=guarded)
+    async def models_setup() -> dict:
+        """Every model (argus.yaml's and the ones added here) and every kind of work with the models it uses."""
+        return await setup_view()
+
+    @router.post("/models/added", dependencies=guarded)
+    async def models_add(body: AddModel) -> dict:
+        """Add a model: an Ollama name or a Claude model. It gets the next free name (T4, or V2 for vision)."""
+        async with adding:
+            try:
+                name, tier = model_setup.add_tier(argus.cfg, body.provider, body.model, body.label, body.vision)
+            except model_setup.SetupError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from None
+
+            def fn(c):
+                data = model_setup.load(c)
+                data["tiers"][name] = tier
+                model_setup.save(c, data)
+
+            await argus.store.write(fn)
+            model_setup.apply_tiers(argus.cfg, argus.base_tiers, {name: tier})
+        await argus.models.register()  # on the map, with a state row (breaker, budget)
+        return {"added": name, **(await setup_view())}
+
+    @router.post("/models/pull", dependencies=guarded)
+    async def models_pull(body: PullModel) -> dict:
+        """Download an Ollama model on the PC and add it: it joins the models at once and is ready to pick when
+        the download is done (Helios shows the progress)."""
+        async with adding:
+            try:
+                name, tier = model_setup.add_tier(argus.cfg, "ollama", body.name, body.label, body.vision)
+            except model_setup.SetupError as e:
+                raise HTTPException(status_code=422, detail=str(e)) from None
+
+            def fn(c):
+                data = model_setup.load(c)
+                data["tiers"][name] = tier
+                model_setup.save(c, data)
+
+            await argus.store.write(fn)
+            model_setup.apply_tiers(argus.cfg, argus.base_tiers, {name: tier})
+        await argus.models.register()
+        job_id, _ = await argus.jobs.enqueue("models", "pull", {"name": tier["model"], "tier": name},
+                                             needs=list(argus.cfg.models.needs), priority=20, source="helios")
+        return {"added": name, "job_id": job_id, **(await setup_view())}
+
+    @router.get("/models/pulls", dependencies=guarded)
+    async def models_pulls() -> dict:
+        """Downloads from the last day, newest first, each with its latest progress."""
+        since = time.time() - 86400
+        jobs = [j for j in await argus.jobs.list_jobs(None, 20, "models") if j.workflow == "pull"
+                and j.created_at >= since]
+
+        def progress(c, jid):
+            r = c.execute("SELECT data FROM events WHERE job_id = ? AND kind = 'model.pull' ORDER BY at DESC LIMIT 1",
+                          (jid,)).fetchone()
+            try:
+                return json.loads(r[0]) if r and r[0] else None
+            except ValueError:
+                return None
+
+        out = []
+        for j in jobs:
+            row = job_json(j)
+            out.append({"job_id": j.id, "name": (j.input or {}).get("name"), "tier": (j.input or {}).get("tier"),
+                        "state": row["state"], "error": row.get("error"),
+                        "progress": await argus.store.read(lambda c, jid=j.id: progress(c, jid))})
+        return {"pulls": out}
+
+    @router.delete("/models/added/{name}", dependencies=guarded)
+    async def models_remove(name: str) -> dict:
+        """Remove a model added here (argus.yaml's stay). Refused while some work still uses it."""
+        data = await argus.store.read(model_setup.load)
+        try:
+            model_setup.check_remove(argus.cfg, argus.base_tiers, data, name)
+        except model_setup.SetupError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+
+        def fn(c):
+            d = model_setup.load(c)
+            d["tiers"].pop(name, None)
+            model_setup.save(c, d)
+            c.execute("DELETE FROM components WHERE id = ? AND kind = 'model'", (name.lower(),))
+
+        await argus.store.write(fn)
+        argus.cfg.models.tiers.pop(name, None)
+        return await setup_view()
+
+    @router.put("/models/assign/{work}", dependencies=guarded)
+    async def models_assign(work: str, body: AssignModels) -> dict:
+        """The models a kind of work uses, in order (the first tries, then the next). null: back to today's."""
+        known = {r["work"] for r in model_setup.work_rows(argus.cfg, plugin_infos(), {})}
+        try:
+            order = model_setup.check_order(argus.cfg, work, body.order, known)
+        except model_setup.SetupError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+
+        def fn(c):
+            d = model_setup.load(c)
+            if order is None:
+                d["assign"].pop(work, None)
+            else:
+                d["assign"][work] = order
+            model_setup.save(c, d)
+            return d
+
+        d = await argus.store.write(fn)
+        argus.model_assign = model_setup.for_jobs(argus.cfg, d["assign"])
+        return await setup_view()
 
     return router

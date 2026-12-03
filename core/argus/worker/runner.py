@@ -28,6 +28,7 @@ from . import followup as _followup  # noqa: F401 - the guidance loop: did you f
 from . import health as _health  # noqa: F401 - WSL and Docker on the PC
 from . import hear as _hear  # noqa: F401 - Ari's hearing (Whisper)
 from . import power as _power  # noqa: F401 - the built-in power buttons (sleep, shut down, ...)
+from . import pull as _pull  # noqa: F401 - downloading a model into Ollama (Helios > Models)
 from . import recall as _recall  # noqa: F401 - Ari's memory over time (summaries, episodes)
 from . import review as _review  # noqa: F401 - the guidance loop's nightly review
 from . import selftest as _selftest  # noqa: F401 - Ari's tools, tested (Helios > Settings)
@@ -479,8 +480,13 @@ class Worker:
         beat = _Heartbeat(self.client, reporter, self.heartbeat_seconds)
         beat.start()
         ctx = Context(job, reporter, logging.getLogger(f"argus.plugin.{job['plugin']}"))
+        assign = job.get("models_assign") or {}  # Helios > Models: which models each kind of work uses
+        ctx._assign = assign
+        # Ari has its own rows (chat, tools, vision); "Everything else" is for the plugins without their own
+        own = assign.get(job["plugin"]) or (assign.get("default") if job["plugin"] != "ari" else None)
+        ctx._assigned = bool(own)
         ctx._router = Router(self.providers, _JobBoard(self.client, self.id, job_id, ctx, jlog),
-                             chain=self.models_cfg.get("chain") or sorted(self.providers),
+                             chain=own or self.models_cfg.get("chain") or sorted(self.providers),
                              attempts_per_tier=self.models_cfg.get("attempts_per_tier", 2),
                              source=job["plugin"])
         info = job.get("plugin_info")
@@ -609,7 +615,10 @@ class Worker:
         if share:  # something sent from the phone's share menu: its files come from argusd
             ctx.shared = lambda name: client.get_bytes(
                 f"/shares/{urllib.parse.quote(str(share))}/files/{urllib.parse.quote(name, safe='')}")
-        if ctx._router is not None:  # start at the lowest tier the manifest lists; higher ones by escalation
+        if ctx._router is not None and ctx._assigned:  # models picked in Helios: those, and what it names outside
+            chain = list(ctx._router.chain)
+            ctx._allowed_tiers = chain + [t for t in perms.get("models") or [] if t not in chain]
+        elif ctx._router is not None:  # start at the lowest tier the manifest lists; higher ones by escalation
             chain = list(ctx._router.chain)
             starts = [chain.index(t) for t in perms.get("models") or [] if t in chain]
             outside = [t for t in perms.get("models") or [] if t not in chain]  # e.g. V1, asked for directly

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ArgusEvent } from "./api";
 import { ApprovalCard } from "./Inspector";
 import { CallLog } from "./Calls";
+import { ModelsSetup } from "./ModelsSetup";
 import { DeployLines, useDeploy } from "./Deploy";
 import { Empty, Skeleton } from "./kit";
 import { useSc } from "./m3";
@@ -461,43 +462,10 @@ export function ModelsView({ events }: { events: ArgusEvent[] }) {
     api<Usage>("/models/usage").then(setU).catch(() => {});
   }, [last]);
   useEffect(() => { api<Ollama>("/models/ollama").then(setO).catch(() => {}); }, []);
-  const days = useMemo(() => {
-    const out: string[] = [];
-    for (let i = (u?.days ?? 7) - 1; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000);
-      out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
-    }
-    return out;
-  }, [u]);
-  const perDay = (tier: string) => days.map((d) => u?.daily.find((x) => x.day === d && x.tier === tier.toLowerCase())?.n ?? 0);
-  const stateTone = (s: string) => (s === "closed" ? "ok" : s === "open" ? "bad" : "warn");
-  const stateWord = (s: string) => (s === "closed" ? "ready" : s === "open" ? "paused" : "trying again");
   const cap = m?.claude;
   return (
     <div className="modp">
-      <div className="modtiles">
-        {m?.tiers.map((t) => {
-          const series = perDay(t.tier);
-          const max = Math.max(1, ...series);
-          return (
-            <section key={t.tier} className="panel modt">
-              <div className="ph">
-                <span className="pt">{t.tier.toLowerCase()}</span>
-                <span className="muted">{t.label}</span>
-                <span className={`mstate ${stateTone(t.state)}`}><i />{stateWord(t.state)}{t.retry_after ? ` · ${Math.ceil(t.retry_after)} s` : ""}</span>
-              </div>
-              <div className="modb">
-                <div className="modn"><b className={t.provider === "claude" ? "warn" : "flow"}>{series[series.length - 1]}</b><span className="muted">calls today</span></div>
-                <div className="spark" aria-label={`calls per day over ${days.length} days`}>
-                  {series.map((n, i) => <i key={days[i]} title={`${days[i]}: ${n}`} style={{ height: `${Math.max(4, (n / max) * 100)}%` }} className={n ? "" : "zero"} />)}
-                </div>
-                <div className="muted mono">{t.provider}{t.model ? ` · ${t.model}` : ""} · {t.calls} calls{t.failures ? ` · ${t.failures} failed` : ""}{t.last_latency_ms ? ` · last ${(t.last_latency_ms / 1000).toFixed(1)} s` : ""}</div>
-                {t.last_error && t.state !== "closed" && <div className="tip bad mono" title={t.last_error}>{plainError(t.last_error)}</div>}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      <ModelsSetup refreshKey={last} />
       <div className="modrow">
         <section className="panel">
           <div className="ph"><span className="pt">claude</span><span className="muted">the paid tier: a daily cap</span></div>

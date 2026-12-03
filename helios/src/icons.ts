@@ -9,6 +9,6 @@ export const ICONS = [
   "folder_open", "lock", "send", "fit_screen", "visibility", "dashboard", "keyboard_command_key",
   "menu", "schedule", "folder_delete", "done_all", "remove", "dns", "laptop_chromebook", "smartphone", "timer", "token",
   "pan_tool", "arrow_selector_tool", "layers", "auto_awesome_mosaic", "route", "info", "stop", "pause", "swap_horiz",
-  "task_alt", "error", "sell",
+  "task_alt", "error", "sell", "cloud", "download", "drag_indicator", "arrow_upward", "arrow_downward",
 ] as const;
 export type IconName = (typeof ICONS)[number];
