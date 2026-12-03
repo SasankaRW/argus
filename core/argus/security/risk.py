@@ -105,6 +105,26 @@ def findings(report: dict, machine: str, rules: list[dict] | None = None) -> lis
     return out
 
 
+NAMES = {22: "SSH", 53: "DNS", 80: "Web", 135: "Windows RPC", 139: "File sharing", 443: "Web (TLS)",
+         445: "File sharing", 3389: "Remote Desktop", 5353: "mDNS", 8081: "Life Hub", 8282: "Tracker",
+         8384: "Syncthing (web)", 8600: "Argus", 8610: "Argus Send", 8611: "Argus Send", 8888: "SearXNG",
+         11434: "Ollama", 22000: "Syncthing"}
+
+
+def ports(report: dict) -> list[dict]:
+    """A machine's listening ports, one row per (port, protocol) with its widest exposure, widest first."""
+    rank = {"all": 0, "lan": 1, "tailnet": 2, "virtual": 3, "local": 4}
+    rows: dict[tuple[int, str], dict] = {}
+    for lst in report.get("listening") or []:
+        where = exposure(lst, report.get("interfaces") or [])
+        key = (int(lst.get("port") or 0), str(lst.get("proto") or "tcp"))
+        have = rows.get(key)
+        if have is None or rank[where] < rank[have["exposure"]]:
+            rows[key] = {"port": key[0], "proto": key[1], "exposure": where,
+                         "program": str(lst.get("program") or ""), "name": NAMES.get(key[0], "")}
+    return sorted(rows.values(), key=lambda r: (rank[r["exposure"]], r["proto"] != "tcp", r["port"]))
+
+
 def all_findings(reports: dict[str, dict[str, Any]]) -> list[dict]:
     out = []
     for machine, r in reports.items():
