@@ -15,6 +15,9 @@ being away or over its daily budget falls back to the local models. You can also
 
 `reminders` (daily 04:00, or on demand) reads the last 14 days and finds what falls on today, for the morning
 brief. It only ever uses the local models: the diary is private, so Claude is never asked.
+
+`notes` (hourly) keeps what is worth remembering from the days that changed (events and their dates, prices, things
+you said you'd do) in Ari's memory, where Helios shows it under Ari > Memory. Local models only, like `reminders`.
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from argus.models import EscalationExhausted
-from argus.worker import Context, PermanentError, workflow
+from argus.worker import Context, PermanentError, ToolFailed, workflow
 
 PLUGIN = "diary"
 MOODS = ("great", "good", "okay", "low", "rough")
@@ -429,3 +432,131 @@ def reminders(ctx: Context):
             items.append({"text": text, "time": (x.get("time") or "").strip() or None,
                           "mentioned_on": x.get("mentioned_on") or None})
     return {**base, "reminders": items[:8], **({"problem": got["problem"]} if got.get("problem") else {})}
+
+
+# ------------------------------------------------------------------ notes for Ari's memory
+
+NOTE_KINDS = ("event", "price", "todo", "date", "other")
+NOTES_PER_RUN = 4  # days looked at per run (the rest next hour)
+NOTES_PER_DAY = 8
+
+
+class Note(BaseModel):
+    text: str = ""
+    kind: Literal["event", "price", "todo", "date", "other"] = "other"
+    date: str | None = None  # the day it is about (YYYY-MM-DD), when there is one
+
+
+class Notes(BaseModel):
+    notes: list[Note] = Field(default_factory=list)
+
+
+NOTES = """You read ONE day of the user's private diary (the date and weekday are in "day") and pick out what their
+assistant should remember later. You get the day's entry ("entry") and, word for word, what they said ("said").
+Keep only things worth looking up later:
+- events and plans with when they are ("Kasun's wedding next Saturday", "dentist on the 14th at 4");
+- prices and amounts: what cost how much and where ("the fridge at Abans was Rs 189,000", "paid 12,500 for the
+  car service");
+- things they said they would do or must do ("renew the licence before January");
+- important dates of people (birthdays, anniversaries).
+Skip feelings, what they simply did that day with nothing to look up later, and small talk.
+Rules:
+- Never invent anything. Use only what they wrote or said; numbers exactly as written.
+- "text": one short note in the first person, as the user would say it (under 120 characters). Do not put a
+  date you worked out into "text"; keep the diary's own words there ("next Saturday").
+- "kind": event, price, todo, date or other.
+- "date": the day it is about as YYYY-MM-DD, worked out from the diary's date ("next Saturday" said on a
+  Monday), or null when there is no day.
+- At most 8 notes, most useful first. If nothing is worth keeping, return an empty list.
+Answer in JSON only."""
+
+
+def notes_check(sources: str):
+    numbers = set(NUM.findall(times(sources)))
+
+    def check(n: Notes, _inp: Any) -> str | None:
+        if len(n.notes) > NOTES_PER_DAY:
+            return f"at most {NOTES_PER_DAY} notes"
+        for x in n.notes:
+            if not x.text.strip() or len(x.text) > 160:
+                return "every note needs short text (under 120 characters)"
+            if x.date is not None and x.date.strip():
+                try:
+                    dt.date.fromisoformat(x.date.strip())
+                except ValueError:
+                    return f"date {x.date!r} must be YYYY-MM-DD, or null"
+            extra = [v for v in NUM.findall(times(x.text)) if v not in numbers]
+            if extra:
+                return f"these numbers weren't in the diary: {', '.join(extra[:5])}. Use only what it says"
+        return None
+
+    return check
+
+
+def day_hash(day: dict) -> str:
+    import hashlib
+
+    return hashlib.sha256(f"{day.get('entry')}\n{day.get('said')}".encode()).hexdigest()[:16]
+
+
+def memory_fact(day: str, note: dict) -> str:
+    """How a diary note is kept in Ari's memory: where it came from, the note, and its day."""
+    d = dt.date.fromisoformat(day)
+    fact = f"From my diary, {d.day} {d.strftime('%b %Y')}: {note['text']}"
+    when = str(note.get("date") or "").strip()
+    if when and when != day:
+        w = dt.date.fromisoformat(when)
+        fact += f" (on {WEEKDAYS[w.weekday()].title()} {w.day} {w.strftime('%b %Y')})"
+    return fact
+
+
+@workflow(PLUGIN, "notes")
+def notes(ctx: Context):
+    """Notes from your diary for Ari's memory: events and their dates, prices, things you said you'd do. Every hour
+    the days of the last two weeks that changed are read by the local models (never Claude: the diary is private)
+    and each note is kept in Ari's memory ("From my diary, 2 Dec 2026: ..."), where Helios shows it and Ari finds
+    it when you ask."""
+    today = dt.date.fromisoformat(str(ctx.input.get("day"))) if ctx.input.get("day") else dt.date.today()
+    if ctx.dry_run:
+        return {"would_read": f"the diary up to {today.isoformat()}", "dry_run": True}
+    days = ctx.step("load", diary_days, ctx, today)
+    done = dict((ctx.store.get("noted", {}) if ctx.store is not None else {}) or {})
+    todo = [d for d in days if done.get(d["date"]) != day_hash(d)][-NOTES_PER_RUN:]
+    if not todo:
+        return {"days": 0, "kept": []}
+    local = ctx.local_tiers()
+    if not local:
+        raise PermanentError("no local models are set up (models.tiers): the diary is never sent to Claude")
+    kept: list[str] = []
+    for d in todo:
+        task = {"day": {"date": d["date"], "weekday": d["weekday"]}, "entry": d["entry"], "said": d["said"]}
+
+        def extract(task=task, d=d) -> dict:
+            try:
+                ans = ctx.llm(NOTES, task, schema=Notes, check=notes_check(f"{d['entry']} {d['said']}"), tiers=local,
+                              claude_last=False)
+            except EscalationExhausted as e:
+                return {"notes": [], "problem": str(e)[:200]}
+            return ans.model_dump()
+
+        got = ctx.step(f"notes {d['date']}", extract)
+        if got.get("problem"):
+            continue  # tried again next hour
+        for i, n in enumerate(got["notes"][:NOTES_PER_DAY]):
+            fact = memory_fact(d["date"], n)
+
+            def keep(fact=fact) -> bool:
+                try:
+                    ctx.tool("remember", {"fact": fact})
+                except ToolFailed as e:  # not a fact about you (the memory's own check): left out
+                    ctx.log.info("diary note not kept", extra={"why": str(e)[:120]})
+                    return False
+                return True
+
+            if ctx.step(f"keep {d['date']} {i + 1}", keep):
+                kept.append(fact)
+        done[d["date"]] = day_hash(d)
+    if ctx.store is not None:
+        cutoff = (today - dt.timedelta(days=DAYS_BACK + 2)).isoformat()
+        ctx.store.set("noted", {k: v for k, v in done.items() if k >= cutoff})
+    return {"days": len(todo), "kept": kept}

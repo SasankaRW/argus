@@ -12,6 +12,8 @@ from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from argus import gcal
 from test_ask import make
 from test_worker import Server, client
@@ -160,7 +162,8 @@ def test_sync_reads_both_calendars_with_the_right_scope_window_and_ids(tmp_path)
     c = ctx(tmp_path, g)
     out = cal.sync(c)
     assert out == {"done": True, "events": 2}
-    assert cal.SCOPE == "https://www.googleapis.com/auth/calendar.readonly"
+    assert cal.SCOPE == ("https://www.googleapis.com/auth/calendar.readonly "
+                         "https://www.googleapis.com/auth/calendar.events")
     urls = [u for _, u, _ in g.calls]
     assert urls[0].startswith(cal.API + "/primary/events?") and "singleEvents=true" in urls[0]
     assert urllib.parse.quote(HOL_ID, safe="") in urls[1]  # the id is escaped in the address
@@ -293,3 +296,63 @@ def test_sync_reads_the_ticked_calendars_and_never_keeps_the_key_in_a_step(tmp_p
     assert cal.sync(c) == {"done": True, "events": 2}
     assert "A1" not in json.dumps(steps, default=str)  # a job's steps are shown in Helios: no access key there
     assert gcal.DEFAULT_CALENDARS[0] == "all"
+
+
+# ---------------------------------------------------------------- adding an event
+
+
+class FakeEvents:
+    def __init__(self, status=200):
+        self.status, self.posted = status, []
+
+    def request(self, method, url, *, json_body=None, headers=None, **kw):
+        assert url == cal.EVENTS and method == "POST" and headers["Authorization"] == "Bearer A1"
+        self.posted.append(json_body)
+        if self.status == 403:
+            return 403, json.dumps({"error": {"message": "Request had insufficient authentication scopes.",
+                                              "errors": [{"reason": "insufficientPermissions"}]}}).encode()
+        return self.status, json.dumps({"id": "ev1", "htmlLink": "https://calendar.google.com/ev1"}).encode()
+
+
+def test_event_body_all_day_and_timed():
+    assert cal.event_body("Dentist", "2026-12-14") == {
+        "summary": "Dentist", "start": {"date": "2026-12-14"}, "end": {"date": "2026-12-15"}}
+    b = cal.event_body("Dentist", "2026-12-14", "16:30", "", "Kandy", "bring the card", tz_offset="+0530")
+    assert b["start"] == {"dateTime": "2026-12-14T16:30:00+05:30"}
+    assert b["end"] == {"dateTime": "2026-12-14T17:30:00+05:30"}
+    assert b["location"] == "Kandy" and b["description"] == "bring the card"
+    with pytest.raises(ValueError):
+        cal.event_body("x", "14th December")
+
+
+def test_add_event_adds_once(tmp_path):
+    g = FakeEvents()
+    c = ctx(tmp_path, g)
+    c.input = {"title": "Dentist", "date": "2026-12-14", "start": "16:30"}
+    out = cal.add_event(c)
+    assert out["done"] and out["link"].endswith("ev1") and g.posted[0]["summary"] == "Dentist"
+    again = cal.add_event(c)
+    assert again["done"] and again["already"] and len(g.posted) == 1
+
+
+def test_a_key_that_only_reads_asks_for_a_new_allow_from_the_button(tmp_path):
+    g = FakeEvents(403)
+    c = ctx(tmp_path, g)
+    c.input = {"title": "Dentist", "date": "2026-12-14"}
+    out = cal.add_event(c)
+    assert not out["done"] and out["allow"] and "Connect Google Calendar" in out["problem"]
+    assert c.store.data["needs_write"] is True
+    opened = []
+    c.open_in_chrome = lambda url, profile: opened.append(url)
+    c.after_job_http = g
+    cal._PENDING.clear()
+    out = cal.connect(c)  # the button opens Google's page even though reading works
+    assert out["allow"] and len(opened) == 1 and "calendar.events" in urllib.parse.unquote(opened[0])
+    cal._PENDING["flow"]["done"].set()
+
+
+def test_add_event_needs_a_title_and_a_real_day(tmp_path):
+    c = ctx(tmp_path, FakeEvents())
+    c.input = {"title": "Dentist", "date": "next thursday"}
+    with pytest.raises(cal.PermanentError):
+        cal.add_event(c)

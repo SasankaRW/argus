@@ -570,7 +570,8 @@ def do_in_browser(ctx: Context):
     if ctx.dry_run:
         return {"would_do": goal, "on": NAME, "dry_run": True}
     desk = desk_for(ctx)
-    out = run_task(ctx, browser_for(ctx, desk), goal, start_url=start, tag="task")
+    facts = ctx.step("about you", about_you, ctx, None, goal) if FORMISH.search(goal) else []
+    out = run_task(ctx, browser_for(ctx, desk), goal, start_url=start, tag="task", about_you=facts)
     w = _browser_window(ctx, desk)
     if out.get("handover"):
         return {**out, **ctx.step("hand over", _hand_over, ctx, desk, out["problem"])}
@@ -718,13 +719,39 @@ def fill(ctx: Context):
     got = ctx.step("window", window)
     if not got["hwnd"]:
         return {"done": False, "problem": got["problem"]}
-    out = shown_task(ctx, surface_for(ctx, got["hwnd"]), got["hwnd"],
-                     goal + " (fill fields only; the user presses the buttons)", tag="fill", allow=FILL_ONLY)
+    surface = surface_for(ctx, got["hwnd"])
+    facts = ctx.step("about you", about_you, ctx, surface, goal)
+    out = shown_task(ctx, surface, got["hwnd"], goal + " (fill fields only; the user presses the buttons)",
+                     tag="fill", allow=FILL_ONLY, about_you=facts)
     filled = int(out.get("steps") or 0)
     if out.get("done"):
         return {"done": True, "window": got["title"], "filled": filled,
                 "answer": (out.get("answer") or "Filled it in.") + " Check it, then press the button yourself."}
     return {**out, "window": got["title"]}
+
+
+ABOUT_YOU_WORDS = "name address phone mobile email birthday born city country postcode"
+FORMISH = re.compile(r"\b(?:form|fill|apply|application|sign ?up|register|book|booking|order|checkout|details)\b",
+                     re.I)
+
+
+def about_you(ctx: Context, surface: Any | None, goal: str) -> list[str]:
+    """What Ari remembers about you that fits this form (its fields' names and the goal), from Ari's memory. The
+    form's decisions use the local models only, so these never leave your machines."""
+    tool = getattr(ctx, "tool", None)
+    if not callable(tool):
+        return []
+    try:
+        items = (surface.snapshot().get("items") or [])[:40] if surface is not None else []
+        names = " ".join(str(i.get("name") or "") for i in items)
+    except Exception:  # noqa: BLE001 - the form is looked at again by the task itself
+        names = ""
+    try:
+        got = tool("recall_memory", {"query": f"{goal} {names} {ABOUT_YOU_WORDS}"[:600]}) or []
+    except Exception:  # noqa: BLE001 - no memory to hand: Ari asks instead
+        log.info("Ari's memory wasn't reachable for the form", exc_info=True)
+        return []
+    return [str(m.get("fact") or "")[:200] for m in got if isinstance(m, dict) and m.get("fact")][:12]
 
 
 class SimpleCtx:
@@ -827,7 +854,8 @@ def your_chrome(ctx: Context):
         log.info("your Chrome refused or went away: %s", e)
         return {"done": False, "problem": "Chrome didn't let me in. Press Allow when Chrome asks, then try again."}
     try:
-        out = run_task(ctx, chrome, goal, start_url=start, tag="your chrome")
+        facts = ctx.step("about you", about_you, ctx, None, goal) if FORMISH.search(goal) else []
+        out = run_task(ctx, chrome, goal, start_url=start, tag="your chrome", about_you=facts)
     finally:
         getattr(chrome, "close", lambda: None)()
     if out.get("handover"):

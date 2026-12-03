@@ -253,3 +253,130 @@ def test_the_manifest_loads_and_the_tools_are_private(tmp_path):
     m = host.plugins["gmail"].manifest
     assert {t.name: t.private for t in m.ari.tools} == {"check_email": True, "read_email": True}
     assert m.job_needs() == ["desktop", "session"]
+
+
+# ---------------------------------------------------------------- watching for important mail
+
+
+def test_judge_check_keeps_the_summary_to_what_the_mail_says():
+    check = gm.judge_check("Your appointment is on 14 December at 4:30 pm. Fee Rs 2500.", "2026-12-03")
+    assert check(gm.MailNote(important=True, summary="Appointment 14 December 4:30, fee 2500"), None) is None
+    assert "aren't in the email" in check(gm.MailNote(important=True, summary="Fee 3000"), None)
+    assert "needs a summary" in check(gm.MailNote(important=True, summary=" "), None)
+    assert check(gm.MailNote(important=False), None) is None
+
+
+def test_an_event_is_kept_only_when_the_mail_backs_it():
+    text = "Your appointment is on 14 December at 4:30 pm."
+    ev = {"title": "Dentist", "date": "2026-12-14", "start": "16:30"}
+    assert gm.usable_event(ev, text, "2026-12-03") == {"title": "Dentist", "date": "2026-12-14", "start": "16:30",
+                                                       "end": "", "place": ""}
+    assert gm.usable_event({**ev, "date": "2026-12-15"}, text, "2026-12-03") is None  # the 15th isn't in it
+    assert gm.usable_event({**ev, "date": "14 Dec"}, text, "2026-12-03") is None
+    assert gm.usable_event(ev, text, "2026-12-20") is None  # already past
+    assert gm.usable_event({**ev, "start": "09:00"}, text, "2026-12-03") is None  # 9 isn't in it
+    assert gm.usable_event({**ev, "title": ""}, text, "2026-12-03") is None
+    sat = "Are you coming for the cricket match on Saturday at 2?"  # 3 Dec 2026 is a Thursday
+    assert gm.usable_event({"title": "Cricket", "date": "2026-12-05", "start": "14:00"}, sat, "2026-12-03")
+    assert gm.usable_event({"title": "Cricket", "date": "2026-12-06", "start": "14:00"}, sat, "2026-12-03") is None
+
+
+def test_new_since_skips_seen_and_old_mail_on_the_first_look():
+    now = 1_000_000.0
+    mails = [{"id": "a", "ts": now - 60}, {"id": "b", "ts": now - 5 * 3600}, {"id": "c", "ts": now - 30}]
+    assert [m["id"] for m in gm.new_since(mails, [], True, now)] == ["a", "c"]
+    assert [m["id"] for m in gm.new_since(mails, ["a"], False, now)] == ["b", "c"]
+
+
+WATCH_MAILS = {
+    "m1": {"From": "City Dental <desk@citydental.lk>", "Subject": "Appointment confirmed",
+           "text": "Dear Sas, your appointment is on 14 December at 4:30 pm.", "labels": ["INBOX", "UNREAD"]},
+    "m2": {"From": "Daraz <deals@daraz.lk>", "Subject": "50% off today", "text": "Big sale",
+           "labels": ["INBOX", "CATEGORY_PROMOTIONS"]},
+    "m3": {"From": "Medium <noreply@medium.com>", "Subject": "Your weekly digest", "text": "Stories for you",
+           "labels": ["INBOX", "CATEGORY_UPDATES"]},
+}
+
+
+class FakeInbox:
+    def __init__(self):
+        self.queries = []
+
+    def request(self, method, url, *, headers=None, **kw):
+        path = url[len(gm.API):]
+        if path.startswith("/messages?"):
+            self.queries.append(urllib.parse.unquote_plus(path))
+            return 200, json.dumps({"messages": [{"id": k} for k in WATCH_MAILS]}).encode()
+        mid = path.split("/")[2].split("?")[0]
+        m = WATCH_MAILS[mid]
+        msg = {"id": mid, "labelIds": m["labels"], "internalDate": str(int(time.time() * 1000)), "snippet": m["text"],
+               "payload": {"mimeType": "text/plain", "body": {"data": b64(m["text"])},
+                           "headers": [{"name": "From", "value": m["From"]},
+                                       {"name": "Subject", "value": m["Subject"]}]}}
+        return 200, json.dumps(msg).encode()
+
+
+def watch_ctx(tmp_path, answers, *, tool=None, events="auto"):
+    c = ctx(tmp_path, token=GOOD, google=FakeInbox())
+    c.config.update({"watch": True, "events": events})
+    c.local_tiers = lambda: ["T1"]
+    c.judged, c.notes, c.tools = [], [], []
+
+    def llm(playbook, task, schema=None, check=None, tiers=None, claude_last=True):
+        assert tiers == ["T1"] and claude_last is False  # the local model only: mail never goes to Claude
+        d = schema(**answers[task["subject"]])
+        assert check(d, task) is None, check(d, task)
+        c.judged.append(task["subject"])
+        return d
+
+    def tool_fn(name, args):
+        c.tools.append((name, args))
+        return tool(name, args) if tool else {"done": True}
+
+    c.llm, c.tool = llm, tool_fn
+    c.notify = lambda title, text="", **k: c.notes.append((title, text, k))
+    return c
+
+
+ANSWERS = {"Appointment confirmed": {"why": "a booking", "important": True,
+                                     "summary": "City Dental confirmed your appointment on 14 December at 4:30.",
+                                     "event": {"title": "Dentist", "date": "2026-12-14", "start": "16:30"}},
+           "Your weekly digest": {"why": "newsletter", "important": False}}
+
+
+def test_an_important_mail_comes_to_the_phone_and_its_date_to_the_calendar(tmp_path, monkeypatch):
+    monkeypatch.setattr(gm.time, "strftime", lambda fmt, *a: "2026-12-03")
+    c = watch_ctx(tmp_path, ANSWERS)
+    out = gm.watch(c)
+    assert out["done"] and c.judged == ["Appointment confirmed", "Your weekly digest"]  # the promotion never judged
+    assert "-category:promotions" in c.http.queries[0]
+    (title, text, kw), = c.notes
+    assert title == "Mail from City Dental: Appointment confirmed" and kw["priority"] == "high"
+    assert "4:30" in text and "Added to your calendar: Dentist, 2026-12-14 16:30." in text
+    name, args = c.tools[0]
+    assert name == "add_calendar_event" and args["date"] == "2026-12-14" and "City Dental" in args["notes"]
+    assert out["events"] == [{"title": "Dentist", "date": "2026-12-14", "start": "16:30"}]
+    # the next look: nothing new, nothing judged, nothing told
+    again = gm.watch(c)
+    assert again["looked"] == 0 and len(c.notes) == 1 and len(c.judged) == 2
+
+
+def test_the_calendar_not_connected_is_said_in_the_notification(tmp_path, monkeypatch):
+    monkeypatch.setattr(gm.time, "strftime", lambda fmt, *a: "2026-12-03")
+    c = watch_ctx(tmp_path, ANSWERS, tool=lambda n, a: {"done": False, "problem": "press Connect Google Calendar"})
+    gm.watch(c)
+    assert "Not added to your calendar: press Connect" in c.notes[0][1]
+    (tmp_path / "off").mkdir()
+    c2 = watch_ctx(tmp_path / "off", ANSWERS, events="off")
+    gm.watch(c2)
+    assert c2.tools == [] and "calendar" not in c2.notes[0][1]
+
+
+def test_watch_never_opens_googles_page_and_can_be_switched_off(tmp_path):
+    c = ctx(tmp_path)  # no key yet
+    c.config["watch"] = True
+    c.open_in_chrome = lambda url, profile: (_ for _ in ()).throw(AssertionError("opened Chrome"))
+    out = gm.watch(c)
+    assert not out["done"] and "check your mail once" in out["problem"]
+    c.config["watch"] = False
+    assert gm.watch(c)["off"]

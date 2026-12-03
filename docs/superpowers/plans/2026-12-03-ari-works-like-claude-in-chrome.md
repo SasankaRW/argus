@@ -123,3 +123,49 @@ No code. Sas's steps, with Claude checking after each:
 - [ ] Short design: only when Sas asks ("in my Chrome"); attach through Chrome's own remote-debugging switch
   (Chrome asks each time); Ari works in a new tab put in an "Ari" group; the same guard rails; detaches when done.
   Sas approves before it is built.
+
+## Status (3 Dec 2026)
+
+- Task 1 (tab group): merged #214.
+- Tasks 3 and 5, and task 4's frame and Take over: built in the next package (Sas said "implement all" in place
+  of approving the preview; the preview's look was used). Task 4's list of Ari's windows in Helios and on the
+  island is not built: a Helios change needs a preview first.
+- Task 2 waits on Sas's admin step.
+
+---
+
+## Added 3 Dec 2026: forms, diary, mail
+
+Sas asked: fill forms on his behalf and ask when unsure; Ari reads his diary and remembers events, dates and prices
+(and he can see that memory); Ari watches his mail without being asked, tells him about important mail at once with
+what it says, and makes calendar events from it, ignoring promotions.
+
+### Task 6: forms filled from what Ari knows about you
+
+- `fill` (and `do` / `your_chrome` when the goal is about a form) looks up Ari's memory (`recall_memory`, with the
+  form's field names) and gives the facts to the task as `about_you`; the prompt fills from them when they clearly
+  match and asks otherwise. Local models only (the Workstation's permission). Memory out of reach: Ari asks.
+
+### Task 7: diary notes in Ari's memory
+
+- Diary workflow `notes`, hourly (`20 * * * *`) and a button: the days of the last 14 that changed (hash of entry
+  and words) are read by the local models (never Claude), which list events with their dates, prices, things to
+  do and people's dates; numbers are checked against the diary. Each note is kept with `remember` as
+  "From my diary, 2 Dec 2026: ... (on Saturday 5 Dec 2026)". Helios > Ari > Memory shows them; Ari finds them when
+  asked.
+
+### Task 8: important mail told at once
+
+- Gmail workflow `watch`, every 5 minutes and a button: unread inbox mail of the last two days, not promotions,
+  social or forums (Gmail's own tabs), judged by the local model (`JUDGE`: important or not, a summary for the
+  phone, an event). The summary's numbers must be the mail's. An important mail is a high-priority phone
+  message at once. The first watch only tells about the last two hours. It never opens Google's Allow page.
+- Settings: `watch` (on), `events` (auto / off).
+
+### Task 9: events from mail, and by voice
+
+- Calendar plugin: scope adds `calendar.events`; workflow `add_event` and Ari tool `add_calendar_event`
+  (all-day or timed, the PC's time zone, the same event added once). A key that only reads gets a clear "press
+  Connect Google Calendar" and the button then opens Google's page again.
+- The watcher adds an event only when the mail backs it (`usable_event`: its day of the month in the mail, or its
+  weekday named within a week; its times in the mail); otherwise it still alerts, without the event.

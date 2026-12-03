@@ -476,3 +476,55 @@ def test_the_browser_thread_ends_when_stopped():
             break
         time.sleep(0.01)
     assert not any(t.name == "ari-browser" and t.is_alive() for t in threading.enumerate())
+
+
+# ---------------------------------------------------------------- filling forms from what Ari knows about you
+
+
+def test_fill_uses_what_ari_remembers_about_you():
+    d = FakeDesk([(3, "Visa application - Google Chrome", "chrome", "you")])
+    d.fg = 3
+    b = FakeBrowser(FORM, "window: Visa application - Google Chrome")
+    asked_memory = []
+
+    def tool(name, args):
+        asked_memory.append((name, args))
+        return [{"id": 7, "fact": "My full name is Sasanka Wijesinghe"}, {"id": 8, "fact": "I live in Kandy"}]
+
+    c = plug_ctx(d, None, {}, surface_for=lambda h: b, tool=tool,
+                 decisions=[{"do": "type", "n": 1, "text": "Sasanka Wijesinghe"},
+                            {"do": "done", "answer": "Filled your name."}])
+    out = ws.fill(c)
+    assert out["done"] and b.did[0]["text"] == "Sasanka Wijesinghe"
+    assert c.asked[0]["about_you"] == ["My full name is Sasanka Wijesinghe", "I live in Kandy"]
+    name, args = asked_memory[0]
+    assert name == "recall_memory" and "name" in args["query"]
+
+
+def test_fill_still_works_when_memory_is_out_of_reach():
+    d = FakeDesk([(3, "Visa application - Google Chrome", "chrome", "you")])
+    d.fg = 3
+    b = FakeBrowser(FORM, "window: Visa application - Google Chrome")
+
+    def broken(name, args):
+        raise RuntimeError("argusd away")
+
+    c = plug_ctx(d, None, {}, surface_for=lambda h: b, tool=broken,
+                 decisions=[{"do": "ask", "question": "What's your full name?"}, {"do": "done", "answer": "ok"}])
+    c.ask_me = lambda *a, **k: {"answer": "Sasanka W"}
+    out = ws.fill(c)
+    assert out["done"] and "about_you" not in c.asked[0]
+
+
+def test_formish_goals_get_your_details_in_your_chrome(monkeypatch, tmp_path):
+    _yours(monkeypatch, tmp_path)
+    b = Closing(SITE, "https://shop.example/")
+    c = plug_ctx(FakeDesk([]), None, {"goal": "fill the delivery form"}, your_chrome=b,
+                 tool=lambda name, args: [{"fact": "I live at 12 Lake Road, Kandy"}],
+                 decisions=[{"do": "done", "answer": "ok"}])
+    ws.your_chrome(c)
+    assert c.asked[0]["about_you"] == ["I live at 12 Lake Road, Kandy"]
+    c2 = plug_ctx(FakeDesk([]), None, {"goal": "check the news"}, your_chrome=Closing(SITE, "https://shop.example/"),
+                  tool=lambda name, args: [{"fact": "x"}], decisions=[{"do": "done", "answer": "ok"}])
+    ws.your_chrome(c2)
+    assert "about_you" not in c2.asked[0]

@@ -12,8 +12,10 @@ triggers:
   - manual: {workflow: rewrite, label: Rewrite today's diary entry}
   - schedule: {workflow: reminders, cron: "0 4 * * *"}   # what the last 14 days of diary say is today, for the morning brief
   - manual: {workflow: reminders, label: Find today's reminders in my diary now}
+  - schedule: {workflow: notes, cron: "20 * * * *"}   # notes from the days that changed, into Ari's memory
+  - manual: {workflow: notes, label: Take notes from my diary for Ari's memory now}
 
-workflows: [tell, read, rewrite, tidy, reminders]
+workflows: [tell, read, rewrite, tidy, reminders, notes]
 
 permissions:
   files: {read: ["~/Vault/Diary"], write: ["~/Vault/Diary"], edit: ["~/Vault/Diary"], delete: none}
