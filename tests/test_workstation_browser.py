@@ -279,3 +279,59 @@ def test_fill_this_form_types_but_never_presses_submit():
 def test_fill_this_form_said_plainly():
     assert straight_to({"fill_form": {}}, "Hey Ari, fill this form for me") == ("fill_form", {})
     assert straight_to({"fill_form": {}}, "fill in the form please") == ("fill_form", {})
+
+
+# ---------------------------------------------------------------- Ari's tabs in one "Ari" group
+
+
+def test_launch_options_allow_the_tab_extension():
+    o = br.launch_options(True)
+    assert {"--enable-automation", "--disable-extensions"} <= set(o["ignore_default_args"])
+    assert "--enable-unsafe-extension-debugging" in o["args"]
+    assert o["chromium_sandbox"] is True and o["no_viewport"] is True and o["headless"] is False
+    assert not any(a.startswith("--remote-debugging-port") for a in o["args"])  # the pipe only, no port
+
+
+def test_launch_options_without_groups_keep_extensions_off():
+    o = br.launch_options(False)
+    assert "--enable-unsafe-extension-debugging" not in o["args"]
+    assert "--disable-extensions" not in o["ignore_default_args"]
+
+
+def test_tab_extension_is_shipped():
+    import json
+
+    m = json.loads((br.TABS_EXTENSION / "manifest.json").read_text(encoding="utf-8"))
+    assert m["manifest_version"] == 3 and m["permissions"] == ["tabs", "tabGroups"]
+    assert (br.TABS_EXTENSION / m["background"]["service_worker"]).is_file()
+
+
+class _Cdp:
+    def __init__(self, answer):
+        self.answer, self.sent = answer, []
+
+    def send(self, method, params):
+        self.sent.append((method, params))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def _ctx(cdp):
+    return SimpleNamespace(browser=SimpleNamespace(new_browser_cdp_session=lambda: cdp))
+
+
+def test_load_tab_group_returns_the_id():
+    cdp = _Cdp({"id": "abc"})
+    assert br.load_tab_group(_ctx(cdp)) == "abc"
+    assert cdp.sent == [("Extensions.loadUnpacked", {"path": str(br.TABS_EXTENSION)})]
+
+
+def test_load_tab_group_logs_and_returns_none_when_refused(caplog):
+    with caplog.at_level("WARNING", logger="argus.browser"):
+        assert br.load_tab_group(_ctx(_Cdp(Exception("not allowed")))) is None
+    assert len([r for r in caplog.records if "tab group" in r.getMessage()]) == 1
+
+
+def test_load_tab_group_without_a_browser_object():
+    assert br.load_tab_group(SimpleNamespace(browser=None)) is None
