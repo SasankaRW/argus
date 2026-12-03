@@ -372,6 +372,7 @@ class Http:
         self._trace = trace
         self.timeout = timeout
         self._public = is_public or (lambda host: public_host(host))  # looked up at call time (tests swap it)
+        self._refused: dict[str, int] = {}  # host -> refused calls in this job (Argus Sentry's plugin audit)
         http = self
 
         class Redirects(urllib.request.HTTPRedirectHandler):
@@ -395,9 +396,22 @@ class Http:
                 return url
             if self.any_public and self._public(host):
                 return url
+        self._note_refused(host or url)
         if self.any_public:
             raise PermissionDenied(f"{self.plugin} may only visit public websites, not {host or url!r}")
         raise PermissionDenied(f"{self.plugin} may not call {u.hostname!r} (add it under permissions.network)")
+
+    def _note_refused(self, host: str) -> None:
+        """A call the manifest doesn't allow: traced for the security audit, the first few per host per job."""
+        from ..security.audit import REFUSED_TRACED
+
+        n = self._refused.get(host, 0) + 1
+        self._refused[host] = n
+        if n <= REFUSED_TRACED:
+            try:
+                self._trace("http.refused", {"host": host[:200], "count": n})
+            except Exception:  # noqa: BLE001 - the refusal itself must still happen
+                pass
 
     def request(self, method: str, url: str, *, json_body: Any = None, headers: dict | None = None,
                 max_bytes: int | None = None, public_only: bool = False, data: bytes | None = None,
@@ -420,12 +434,17 @@ class Http:
         req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
         if data is not None:
             req.add_header("Content-Type", content_type or "application/json")
-        self._trace("http.request", {"method": method, "host": urllib.parse.urlparse(url).hostname})
+        host = urllib.parse.urlparse(url).hostname
         try:
             with self._opener.open(req, timeout=self.timeout) as r:
-                return r.status, r.read(max_bytes) if max_bytes else r.read()
+                status, body = r.status, r.read(max_bytes) if max_bytes else r.read()
         except urllib.error.HTTPError as e:
-            return e.code, e.read(max_bytes) if max_bytes else e.read()
+            status, body = e.code, e.read(max_bytes) if max_bytes else e.read()
+        except OSError:  # unreachable, timed out: traced as status 0, then raised as before
+            self._trace("http.request", {"method": method, "host": host, "status": 0, "bytes": 0})
+            raise
+        self._trace("http.request", {"method": method, "host": host, "status": status, "bytes": len(body)})
+        return status, body
 
     def get_json(self, url: str, headers: dict | None = None) -> Any:
         status, body = self.request("GET", url, headers=headers)
