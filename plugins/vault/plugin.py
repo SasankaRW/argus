@@ -20,8 +20,8 @@ picture) or Life Hub's quick add ("learn: ..."). Then:
 
 Kept tidy: one topic note per broad subject (the filer sees every topic), the same words never added twice, a
 note that is being edited or synced filed a little later rather than lost, a question nobody answered filed at the
-best guess and listed in `Maps/To check.md`, and the area maps and `Maps/Vault map.canvas` drawn again after every
-new topic.
+best guess and listed in `Maps/To check.md`, and the area maps written again after every new topic (in Obsidian's
+graph view each area is one hub linked to its topics).
 
 Existing notes are only changed through ctx.files.replace_text: never one you (or a sync) touched in the last 2
 minutes, and the old version is kept in ~/.argus-trash/versions first.
@@ -55,7 +55,9 @@ SURE = 0.6  # T1's confidence below this: ask where it goes (filing: auto)
 CLOSE = 0.55  # similarity for "related" (embeddings): really the same subject, not just the same language
 CLOSE_WORDS = 0.3  # the same from shared words (no embeddings): and only within one area
 TOPICS_SHOWN = 150  # every topic note is shown to the filer (title, area, summary), up to this many
-CANVAS = "Maps/Vault map.canvas"  # the visual map Obsidian opens (areas as groups, topics, their links)
+ENTITIES = "Entities"  # People/, Places/, Groups/, Things/: one small note each, linked to the topics
+KINDS = ("People", "Places", "Groups", "Things")
+MENTIONS = "People, places and things"  # the section in a topic note that links its entities
 TO_CHECK = "Maps/To check.md"  # notes filed on their own because your answer didn't come
 UA = {"User-Agent": "Mozilla/5.0 (Argus notes vault)", "Accept": "text/html,application/xhtml+xml"}
 BAD_NAME = re.compile(r'[\\/:*?"<>|#^\[\]]+')
@@ -117,18 +119,23 @@ RELATED = re.compile(r"(?m)^## Related[ \t]*$")
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
 
 
-def related_span(body: str) -> tuple[int, int] | None:
-    """Where the "## Related" section is (start of its heading, end of the section)."""
-    m = RELATED.search(body)
+def section_span(body: str, heading: str) -> tuple[int, int] | None:
+    """Where the "## <heading>" section is (start of its heading, end of the section)."""
+    m = re.compile(rf"(?mi)^##\s+{re.escape(heading)}\s*$").search(body)
     if not m:
         return None
     nxt = re.compile(r"(?m)^#{1,2} ").search(body, m.end())
     return m.start(), nxt.start() if nxt else len(body)
 
 
-def add_related(body: str, titles: list[str]) -> str:
-    """Body with [[title]] added to its Related section (made at the end if missing); existing links kept."""
-    span = related_span(body)
+def related_span(body: str) -> tuple[int, int] | None:
+    """Where the "## Related" section is (start of its heading, end of the section)."""
+    return section_span(body, "Related")
+
+
+def add_links(body: str, heading: str, titles: list[str]) -> str:
+    """Body with [[title]] added to its "## heading" list (made at the end if missing); existing links kept."""
+    span = section_span(body, heading)
     have = set()
     if span:
         have = {x.strip().lower() for x in LINK.findall(body[span[0]:span[1]])}
@@ -137,19 +144,26 @@ def add_related(body: str, titles: list[str]) -> str:
         return body
     lines = "".join(f"- [[{t}]]\n" for t in new)
     if span is None:
-        return body.rstrip() + "\n\n## Related\n\n" + lines
+        return body.rstrip() + f"\n\n## {heading}\n\n" + lines
     s, e = span
     section = body[s:e].rstrip() + "\n" + lines
     return body[:s] + section + ("\n" + body[e:] if e < len(body) else "")
 
 
+def add_related(body: str, titles: list[str]) -> str:
+    """Body with [[title]] added to its Related section (made at the end if missing); existing links kept."""
+    return add_links(body, "Related", titles)
+
+
 def add_section(body: str, heading: str, text: str) -> str:
-    """A new "## heading" section with `text` (as given), just before Related (or at the end)."""
+    """A new "## heading" section with `text` (as given), just before the link sections at the end (Related, the
+    people, places and things), or at the end."""
     block = f"## {heading}\n\n{text.strip()}\n\n"
-    span = related_span(body)
-    if span is None:
+    starts = [sp[0] for sp in (related_span(body), section_span(body, MENTIONS)) if sp]
+    if not starts:
         return body.rstrip() + "\n\n" + block
-    return body[:span[0]].rstrip() + "\n\n" + block + body[span[0]:]
+    at = min(starts)
+    return body[:at].rstrip() + "\n\n" + block + body[at:]
 
 
 def clean_title(t: str, limit: int = 80) -> str:
@@ -304,6 +318,11 @@ def in_inbox(path: str) -> bool:
 
 # ------------------------------------------------------------------ choosing the place
 
+class Entity(BaseModel):
+    name: str
+    kind: Literal["People", "Places", "Groups", "Things"] = "Things"
+
+
 class Place(BaseModel):
     action: Literal["add", "new"]
     note: str | None = None
@@ -312,7 +331,10 @@ class Place(BaseModel):
     tags: list[str] = Field(default_factory=list)
     summary: str = ""
     confidence: float = 0.5
+    entities: list[Entity] = Field(default_factory=list)
 
+
+Place.model_rebuild()  # resolves Entity even when the plugin is loaded from its file
 
 PLACE = """You file notes into the user's Obsidian vault. The vault is organised by broad subjects: one topic note
 collects everything about one subject over time, as dated sections. You get a new note (its text and, if the user
@@ -326,11 +348,24 @@ closest ones by meaning ("closest_notes"). Decide where it goes:
   incident, one item or one date. "area" is one of the existing areas if one fits, otherwise a short new area
   (1-3 words, Title Case, broad, e.g. "Machine Learning", "Personal Finance").
 "tags": 1-3 short lowercase tags. "summary": one plain line (at most 100 characters) on what the note is about.
-"confidence": 0 to 1, how sure you are of the place. Answer in JSON only."""
+"confidence": 0 to 1, how sure you are of the place.
+"entities": the people, places, groups (clubs, companies, teams) and things (systems, tools, products, foods) the
+note names, at most 5, each {"name", "kind": People, Places, Groups or Things}. Use the name as written in the
+note, or the matching name from "known_entities". Leave out the topic itself, the user, and plain words ("doctor",
+"meeting"). Answer in JSON only."""
 
 
-def place_check(titles: list[str], known: list[str]):
+def place_check(titles: list[str], known: list[str], text: str = "", aliases: dict[str, str] | None = None):
+    low = text.lower()
+    aliases = aliases or {}
+
     def check(p: Place, _inp: Any) -> str | None:
+        for e in p.entities:
+            name = e.name.strip()
+            if not name or len(name) > 60:
+                return "every entity needs a short name"
+            if name.lower() not in low and not any(a in low for a, n in aliases.items() if n == name.lower()):
+                return f"{name!r} isn't in the note: name only what it says"
         if p.action == "add":
             if not p.note or p.note.strip().lower() not in {t.lower() for t in titles}:
                 return f"note must be one of the listed titles: {titles}"
@@ -399,11 +434,13 @@ def decide(ctx: Context, cap: dict) -> dict:
     cands = [{"title": n["title"], "area": n["area"], "similarity": n["score"],
               "start": note_text(ctx, n, 300)} for n in near]
     every = [{"title": n["title"], "area": n["area"], "about": topic_summary(ctx, n)} for n in notes][:TOPICS_SHOWN]
+    ents = entity_notes(ctx)
     task = {"note": cap["body"][:4000], "topic_hint": hint or None, "areas": known, "topics": every,
-            "closest_notes": cands}
+            "closest_notes": cands, "known_entities": sorted({e["name"] for e in ents.values()})[:200]}
+    names = {k: e["name"].lower() for k, e in ents.items()}
     try:
-        p = ask_model(ctx, PLACE, task, schema=Place, check=place_check([n["title"] for n in notes], known),
-                      subject=cap["path"])
+        p = ask_model(ctx, PLACE, task, schema=Place,
+                      check=place_check([n["title"] for n in notes], known, cap["body"], names), subject=cap["path"])
     except EscalationExhausted:
         p = Place(action="new", area=hint or (near[0]["area"] if near else "Inbox"), title=cap["title"] or "Note",
                   confidence=0.0)
@@ -427,7 +464,13 @@ def decide(ctx: Context, cap: dict) -> dict:
         why.append("not sure")
     if not target and area.lower() not in {a.lower() for a in known} and area.lower() != hint.strip().lower():
         why.append(f"new area {area}")
-    return {"action": "add" if target else "new", "note": target["rel"] if target else None, "area": area,
+    found = []
+    for e in p.entities[:5]:
+        name = clean_title(e.name.strip(), 60)
+        if name and name.lower() != title.lower() and name.lower() not in {f["name"].lower() for f in found}:
+            found.append({"name": name, "kind": e.kind})
+    return {"entities": found, "action": "add" if target else "new", "note": target["rel"] if target else None,
+            "area": area,
             "title": title, "tags": [re.sub(r"[^\w-]", "", t.lower())[:24] for t in p.tags[:3] if t.strip()],
             "summary": " ".join(p.summary.split())[:100], "related": related, "sure": not why,
             "why": ", ".join(why)}
@@ -575,15 +618,78 @@ def add_to_map(ctx: Context, area: str, title: str, summary: str) -> None:
     ctx.files.append_text(path, f"- [[{title}]]" + (f" – {summary}" if summary else "") + "\n")
 
 
+def entity_notes(ctx: Context) -> dict[str, dict]:
+    """Entity notes by lower-case name and alias: {"name", "kind", "path"}."""
+    root = vault() / ENTITIES
+    out: dict[str, dict] = {}
+    if not ctx.files.is_dir(root):
+        return out
+    for path, _size, _mtime in ctx.files.walk(root, limit=20_000):
+        pth = Path(path)
+        if pth.suffix.lower() != ".md" or pth.parent == root:
+            continue
+        e = {"name": pth.stem, "kind": pth.parent.name, "path": path}
+        out[pth.stem.lower()] = e
+        try:
+            meta, _b = split_fm(ctx.files.read_text(path, limit=4000))
+        except OSError:
+            continue
+        for a in meta.get("aliases") or []:
+            out.setdefault(str(a).lower(), e)
+    return out
+
+
+def link_entities(ctx: Context, title: str, entities: list[dict], topic_path: str | None = None) -> list[str]:
+    """Each person, place, group or thing gets its note (Entities/<Kind>/<Name>.md) listing the topics that mention
+    it, and the topic lists them under "People, places and things": both ways, so the graph shows who and what
+    connects to what. Notes being edited right now are left for next time."""
+    if not entities:
+        return []
+    known = entity_notes(ctx)
+    done = []
+    names = []
+    for e in entities:
+        have = known.get(e["name"].lower())
+        if have is None:
+            kind = e["kind"] if e["kind"] in KINDS else "Things"
+            path = vault() / ENTITIES / kind / f"{e['name']}.md"
+            meta = {"kind": kind.rstrip("s").lower() if kind != "People" else "person", "aliases": [],
+                    "created": today()}
+            ctx.files.write_text(path, dump_fm(meta) + f"\n# {e['name']}\n\n## Mentioned in\n\n- [[{title}]]\n")
+            known[e["name"].lower()] = {"name": e["name"], "kind": kind, "path": str(path)}
+            names.append(e["name"])
+            done.append(e["name"])
+            continue
+        names.append(have["name"])
+        try:
+            mtime = fresh(ctx, have["path"])
+        except Busy:
+            continue
+        text = ctx.files.read_text(have["path"])
+        meta, body = split_fm(text)
+        new = add_links(body, "Mentioned in", [title])
+        if new != body:
+            ctx.files.replace_text(have["path"], (dump_fm(meta) + "\n" + new.lstrip("\n")) if meta else new,
+                                   expect_mtime=mtime)
+            done.append(have["name"])
+    if topic_path and names:
+        try:
+            mtime = ctx.files.stat(topic_path).st_mtime  # Argus just wrote it
+            meta, body = split_fm(ctx.files.read_text(topic_path))
+            new = add_links(body, MENTIONS, names)
+            if new != body:
+                ctx.files.replace_text(topic_path, dump_fm(meta) + "\n" + new.lstrip("\n"), expect_mtime=mtime)
+        except OSError:  # changed meanwhile: the list is added with the next note about it
+            ctx.log.info("vault: the topic's entity list waits for next time", exc_info=True)
+    return done
+
+
 def note_to_check(ctx: Context, title: str, what: str) -> None:
     path = vault() / TO_CHECK
     if not ctx.files.exists(path):
         ctx.files.write_text(path, "# To check\n\nFiled on their own because your answer didn't come. Move them if "
                                    "they're in the wrong place, then delete the line.\n\n")
     ctx.files.append_text(path, f"- {today()}: \"{what[:80]}\" went to [[{title}]]\n")
-
-
-AREA_COLORS = ("4", "5", "6", "3", "2", "1")  # Obsidian's canvas colours: green, cyan, purple, yellow, orange, red
 
 
 def related_of(body: str) -> list[str]:
@@ -609,45 +715,6 @@ def map_model(ctx: Context) -> dict[str, list[dict]]:
     return dict(sorted(out.items()))
 
 
-def canvas_json(model: dict[str, list[dict]]) -> dict:
-    """Obsidian's JSON Canvas: Home on top, one coloured group per area with its topic notes in it, and a line for
-    every Related link between two topics."""
-    w, h, gap, cols, space = 300, 110, 30, 2, 120
-    gw = cols * (w + gap) + gap
-    x = -(len(model) * (gw + space) - space) // 2  # the areas side by side, centred under Home
-    nodes: list[dict] = [{"id": "home", "type": "file", "file": "Home.md", "x": -180, "y": -280, "width": 360,
-                          "height": 160}]
-    edges: list[dict] = []
-    ids: dict[str, str] = {}
-    for i, (area, topics) in enumerate(model.items()):
-        rows = max(1, math.ceil(len(topics) / cols))
-        gh = rows * (h + gap) + gap + 40
-        gid = f"area-{i}"
-        color = AREA_COLORS[i % len(AREA_COLORS)]
-        nodes.append({"id": gid, "type": "group", "label": area, "x": x, "y": 0, "width": gw, "height": gh,
-                      "color": color})
-        nodes.append({"id": f"map-{i}", "type": "file", "file": f"{MAPS}/{area} map.md", "x": x + gw // 2 - 110,
-                      "y": -90, "width": 220, "height": 60, "color": color})
-        edges.append({"id": f"e-home-{i}", "fromNode": "home", "fromSide": "bottom", "toNode": f"map-{i}",
-                      "toSide": "top"})
-        for j, t in enumerate(topics):
-            tid = f"t-{i}-{j}"
-            ids[t["title"].lower()] = tid
-            nodes.append({"id": tid, "type": "file", "file": t["rel"], "x": x + gap + (j % cols) * (w + gap),
-                          "y": 40 + gap + (j // cols) * (h + gap), "width": w, "height": h, "color": color})
-        x += gw + space
-    seen: set[tuple[str, str]] = set()
-    for topics in model.values():
-        for t in topics:
-            a = ids[t["title"].lower()]
-            for r in t["related"]:
-                b = ids.get(r.strip().lower())
-                if b and a != b and (b, a) not in seen and (a, b) not in seen:
-                    seen.add((a, b))
-                    edges.append({"id": f"e-{a}-{b}", "fromNode": a, "toNode": b})
-    return {"nodes": nodes, "edges": edges}
-
-
 def map_page(area: str, topics: list[dict]) -> str:
     lines = [f"# {area}", "", f"Everything in {area}, newest last.", ""]
     lines += [f"- [[{t['title']}]]" + (f" – {t['summary']}" if t["summary"] else "") for t in topics]
@@ -655,31 +722,18 @@ def map_page(area: str, topics: list[dict]) -> str:
 
 
 def rebuild_maps(ctx: Context) -> dict:
-    """The area maps (each topic with what it's about) and the canvas, written again from the notes as they are."""
+    """The area maps (each topic with what it's about), written again from the notes as they are. Obsidian's graph
+    view shows them as one hub per area, linked to its topics."""
     model = map_model(ctx)
     for area, topics in model.items():
         path = vault() / MAPS / f"{area} map.md"
         page = map_page(area, topics)
-        if ctx.files.exists(path):
-            try:
-                mtime = fresh(ctx, str(path))
-            except Busy:
-                continue
+        if ctx.files.exists(path):  # a page Argus writes from the notes: no waiting (it may have just made it)
+            mtime = ctx.files.stat(path).st_mtime
             if ctx.files.read_text(path) != page:
                 ctx.files.replace_text(path, page, expect_mtime=mtime)
         else:
             ctx.files.write_text(path, page)
-    canvas = vault() / CANVAS
-    text = json.dumps(canvas_json(model), indent=1)
-    if ctx.files.exists(canvas):
-        try:
-            mtime = fresh(ctx, str(canvas))
-            if ctx.files.read_text(canvas) != text:
-                ctx.files.replace_text(canvas, text, expect_mtime=mtime)
-        except Busy:
-            pass
-    else:
-        ctx.files.write_text(canvas, text)
     return {"areas": len(model), "topics": sum(len(t) for t in model.values())}
 
 
@@ -717,6 +771,7 @@ def file_one(ctx: Context, path: str, n: int = 0) -> dict:
             ctx.files.move(cap["path"], vault() / DONE / cap["name"])
             return {"skipped": cap["name"], "why": f"already in {Path(str(e)).stem}"}
         linked = link_back(ctx, plan["title"], plan["related"])
+        ents = link_entities(ctx, plan["title"], plan.get("entities") or [], where)
         ctx.files.move(cap["path"], vault() / DONE / cap["name"])
         if plan.get("unchecked"):
             note_to_check(ctx, plan["title"], cap["title"])
@@ -724,6 +779,7 @@ def file_one(ctx: Context, path: str, n: int = 0) -> dict:
             rebuild_maps(ctx)
         return {"note": Path(where).relative_to(vault()).as_posix() if not ctx.dry_run else where,
                 "action": plan["action"], "area": plan["area"], "title": plan["title"], "linked": linked,
+                "entities": ents,
                 "dry_run": ctx.dry_run}
 
     out = ctx.step(f"write{sfx}", write)
@@ -1100,8 +1156,6 @@ def leftovers(ctx: Context) -> list[str]:
 def tidy(ctx: Context):
     if not ctx.files.is_dir(vault()):
         raise PermanentError("no ~/Vault on this machine yet (scripts/vault-setup.ps1 makes it)")
-    if not ctx.files.exists(vault() / CANVAS) and topic_notes(ctx):
-        ctx.step("map", rebuild_maps, ctx)
     rows = ctx.step("life hub", lifehub_notes, ctx)
     for r in rows:
         ctx.step(f"take {r['uid']}", take_from_lifehub, ctx, r)

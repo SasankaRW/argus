@@ -1,5 +1,5 @@
 """The notes vault kept organised: no repeats, a busy note never loses a capture, an unanswered question still gets
-the note filed (and listed to check), the filer sees every topic, and the maps and canvas follow the notes."""
+the note filed (and listed to check), the filer sees every topic, and the area maps follow the notes."""
 
 from __future__ import annotations
 
@@ -32,33 +32,23 @@ def topic(vault: Path, area: str, title: str, body: str, summary: str = "", rela
     return p
 
 
-def test_maps_and_canvas_follow_the_notes(tmp_path, monkeypatch):
+def test_the_area_maps_follow_the_notes(tmp_path, monkeypatch):
+    replies = {MODEL: [{"action": "new", "area": "Health", "title": "Diet", "confidence": 0.9,
+                        "summary": "What I eat and avoid"}]}
     argus, vault = setup(tmp_path, monkeypatch)
-    topic(vault, "Health", "Medical Visits", "Scans on Tuesdays.", "Scan days and clinic visits", ("Diet",))
-    topic(vault, "Health", "Diet", "Koththu mee makes me hungry.", "What I eat and avoid", ("Medical Visits",))
-    topic(vault, "Work", "Trading Gateway", "msgtyp 1579 for basket orders.", "Gateway messages and config")
-    with FakeOllama({MODEL: []}) as ol, Server(argus.open()) as srv:
+    topic(vault, "Health", "Medical Visits", "Scans on Tuesdays.", "Scan days and clinic visits")
+    with FakeOllama(replies) as ol, Server(argus.open()) as srv:
         cl = client(srv.url)
         w = Worker(cl, "pc", capabilities=["desktop"], ollama_url=ol.url, watch_folders=False)
         w.register()
-        r = run(cl, w, "tidy")  # no canvas yet: tidy draws it
+        cap = vault / "00 Inbox" / "noodles.md"
+        cap.write_text("Koththu mee left me hungrier, skip it.", encoding="utf-8")
+        r = run(cl, w, "file", path=str(cap))
         assert r["state"] == "succeeded", r["error"]
     page = (vault / "Maps" / "Health map.md").read_text(encoding="utf-8")
     assert "- [[Medical Visits]] – Scan days and clinic visits" in page and "- [[Diet]] – What I eat and avoid" in page
-    canvas = json.loads((vault / "Maps" / "Vault map.canvas").read_text(encoding="utf-8"))
-    groups = {n["label"]: n for n in canvas["nodes"] if n["type"] == "group"}
-    assert set(groups) == {"Health", "Work"} and groups["Health"]["color"] != groups["Work"]["color"]
-    files = {n["file"]: n for n in canvas["nodes"] if n["type"] == "file"}
-    assert {"Home.md", "Topics/Health/Diet.md", "Topics/Work/Trading Gateway.md", "Maps/Health map.md"} <= set(files)
-    by_id = {n["id"]: n for n in canvas["nodes"]}
-    links = {frozenset((by_id[e["fromNode"]].get("file"), by_id[e["toNode"]].get("file"))) for e in canvas["edges"]}
-    assert frozenset(("Topics/Health/Diet.md", "Topics/Health/Medical Visits.md")) in links  # once, not twice
-    assert sum(1 for e in canvas["edges"] if "home" in e["fromNode"]) == 2  # Home to each area's map
-    g = groups["Health"]
-    for t in ("Topics/Health/Diet.md", "Topics/Health/Medical Visits.md"):  # the topics sit inside their group
-        n = files[t]
-        assert g["x"] <= n["x"] and n["x"] + n["width"] <= g["x"] + g["width"]
-        assert g["y"] <= n["y"] and n["y"] + n["height"] <= g["y"] + g["height"]
+    assert page.count("[[Diet]]") == 1  # written again from the notes, not appended twice
+    assert not list(vault.rglob("*.canvas"))
 
 
 def test_a_repeat_is_not_added_and_a_busy_note_is_filed_later(tmp_path, monkeypatch):
@@ -132,3 +122,53 @@ def test_the_filer_sees_every_topic_and_may_pick_one_beyond_the_closest(tmp_path
         assert len(sent["topics"]) == 9 and {"title": "Food and Restaurants", "area": "Personal Life",
                                               "about": "Places to eat and what to order"} in sent["topics"]
         assert "koththu mee" in food.read_text(encoding="utf-8")
+
+
+def test_people_places_and_things_get_notes_linked_both_ways(tmp_path, monkeypatch):
+    replies = {MODEL: [
+        {"action": "new", "area": "Health", "title": "Fatty Liver", "confidence": 0.9, "summary": "Liver",
+         "entities": [{"name": "Hemas Hospital", "kind": "Places"}, {"name": "Dr Perera", "kind": "People"}]},
+        {"action": "add", "note": "Fatty Liver", "confidence": 0.9, "summary": "x",
+         "entities": [{"name": "Hemas", "kind": "Places"}]},  # the alias of the note already there
+    ]}
+    argus, vault = setup(tmp_path, monkeypatch)
+    (vault / "Topics" / "Health").mkdir(parents=True)  # the area is there already, so Ari doesn't ask
+    with FakeOllama(replies) as ol, Server(argus.open()) as srv:
+        cl = client(srv.url)
+        w = Worker(cl, "pc", capabilities=["desktop"], ollama_url=ol.url, watch_folders=False)
+        w.register()
+        cap = vault / "00 Inbox" / "liver.md"
+        cap.write_text("Ultrasound at Hemas Hospital: stage 2 fatty liver. Show Dr Perera the report.",
+                       encoding="utf-8")
+        r = run(cl, w, "file", path=str(cap))
+        assert r["state"] == "succeeded" and r["result"]["entities"] == ["Hemas Hospital", "Dr Perera"], r
+        place = vault / "Entities" / "Places" / "Hemas Hospital.md"
+        person = vault / "Entities" / "People" / "Dr Perera.md"
+        assert "## Mentioned in\n\n- [[Fatty Liver]]\n" in place.read_text(encoding="utf-8") and person.exists()
+        topic_ = vault / "Topics" / "Health" / "Fatty Liver.md"
+        text = topic_.read_text(encoding="utf-8")
+        assert "## People, places and things\n\n- [[Hemas Hospital]]\n- [[Dr Perera]]\n" in text
+        sent = json.loads(ol.requests[0]["messages"][1]["content"])
+        assert sent["known_entities"] == []
+
+        meta, body = vt.split_fm(place.read_text(encoding="utf-8"))  # you gave it a short name
+        place.write_text(vt.dump_fm({**meta, "aliases": ["Hemas"]}) + "\n" + body, encoding="utf-8")
+        age(place)
+        age(topic_)
+        cap2 = vault / "00 Inbox" / "call.md"
+        cap2.write_text("Call Hemas tomorrow about the follow-up.", encoding="utf-8")
+        r = run(cl, w, "file", path=str(cap2))
+        assert r["state"] == "succeeded", r["error"]
+        assert not (vault / "Entities" / "Places" / "Hemas.md").exists()  # the alias found the note
+        text = topic_.read_text(encoding="utf-8")
+        assert text.count("[[Hemas Hospital]]") == 1 and text.index("Call Hemas") < text.index("## People, places")
+        sent = json.loads(ol.requests[1]["messages"][1]["content"])
+        assert "Hemas Hospital" in sent["known_entities"]
+
+
+def test_an_entity_the_note_doesnt_name_is_refused():
+    check = vt.place_check(["Diet"], ["Health"], "Koththu mee left me hungry.", {})
+    ok = vt.Place(action="add", note="Diet", entities=[{"name": "Koththu mee", "kind": "Things"}])
+    assert check(ok, None) is None
+    bad = vt.Place(action="add", note="Diet", entities=[{"name": "Pizza Hut", "kind": "Places"}])
+    assert "isn't in the note" in check(bad, None)
