@@ -68,6 +68,12 @@ def _reset_logging():
 
 
 @pytest.fixture(autouse=True)
+def _no_overlay(monkeypatch):
+    """Tests never open Ari's frame and cursor on the screen (argus/worker/overlay.py)."""
+    monkeypatch.setenv("ARGUS_NO_OVERLAY", "1")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_claude(monkeypatch):
     """Tests never call the real claude CLI (it may be installed here); fake_claude scripts use a full path."""
     import shutil

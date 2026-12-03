@@ -100,6 +100,7 @@ CASES: list[tuple[str, str]] = [
     ("pause it for a sec", "media_control"),
     ("how much free space is left on my pc", "pc_status|lab_status"),
     ("show me what's open on your workstation", "workstation_windows"),
+    ("in my chrome, check if my amazon order has shipped", "do_in_my_chrome"),
     ("watch this page for a price drop https://www.daraz.lk/products/dune-i1.html", "watch_page"),
     ("what's eight times twelve", "reply"),
 ]

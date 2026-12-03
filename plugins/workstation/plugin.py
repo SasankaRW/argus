@@ -448,6 +448,34 @@ def _remember(ctx: Context, desk: Desk, w: Win) -> None:
         ctx.store.set("last", {"hwnd": w.hwnd, "title": w.title, "exe": w.exe})
 
 
+def shows_cursor(ctx: Context) -> bool:
+    """Ari's cursor in its pages and the frame round the window it works in (setting show_cursor, on by default)."""
+    return str((getattr(ctx, "config", None) or {}).get("show_cursor", True)).lower() not in ("false", "0", "no")
+
+
+def overlay_for(ctx: Context) -> Any:
+    """The frame, cursor and Take over button round the window Ari works in (a fake one in the tests)."""
+    made = getattr(ctx, "overlay", None)
+    if made is not None:
+        return made
+    from argus.worker import overlay
+
+    return overlay.start(shows_cursor(ctx) and not ctx.dry_run)
+
+
+def shown_task(ctx: Context, surface: Any, hwnd: int, goal: str, **kw: Any) -> dict:
+    """run_task with Ari's frame round the window and its cursor on each control; Take over stops it."""
+    from argus.worker.browser import run_task
+    from argus.worker.overlay import Shown, pill_text
+
+    ov = overlay_for(ctx)
+    try:
+        ov.follow(hwnd, pill_text(goal))
+        return run_task(ctx, Shown(surface, ov, sleep=getattr(ctx, "sleep", None) or time.sleep), goal, **kw)
+    finally:
+        ov.close()
+
+
 def have_playwright() -> bool:
     import importlib.util
 
@@ -465,7 +493,8 @@ def browser_for(ctx: Context, desk: Desk) -> Any:
     channel = "msedge" if ctx.config.get("browser") == "edge" else "chrome"
     place = Placer(desk, lambda: ari_pids(profile))
     place()  # notes the window you're in before Ari's browser shows up
-    return AriBrowser.get(profile, channel, place=place, group_tabs=bool(ctx.config.get("group_tabs", True)))
+    return AriBrowser.get(profile, channel, place=place, group_tabs=bool(ctx.config.get("group_tabs", True)),
+                          show_cursor=shows_cursor(ctx))
 
 
 def _browser_window(ctx: Context, desk: Desk) -> Win | None:
@@ -622,7 +651,6 @@ def pick_surface(ctx: Context, hwnd: int) -> Any:
 @workflow(PLUGIN, "in_app")
 def in_app(ctx: Context):
     """A task in a desktop app on the Workstation, through its controls (UI Automation: no mouse, no focus)."""
-    from argus.worker.browser import run_task
 
     app = str(ctx.input.get("app") or "").strip()
     goal = str(ctx.input.get("goal") or "").strip()
@@ -658,8 +686,8 @@ def in_app(ctx: Context):
         surface.around = mouse_around(desk, got["hwnd"])
     if getattr(desk, "single", False):
         surface.idle_seconds = lambda: 1e9  # Ari's own session: the mouse is never yours, no need to ask
-    out = run_task(ctx, surface, goal, tag="app",
-                   allow=("click", "type", "select", "press", "scroll", "mouse", "done", "ask"))
+    out = shown_task(ctx, surface, got["hwnd"], goal, tag="app",
+                     allow=("click", "type", "select", "press", "scroll", "mouse", "done", "ask"))
     if out.get("handover"):
         desk = desk_for(ctx)
         desk.move(got["hwnd"], desk.current())
@@ -672,7 +700,7 @@ def in_app(ctx: Context):
 def fill(ctx: Context):
     """"Fill this form": the window you're looking at. Ari only types into fields and picks options (no buttons:
     you check and press Submit / Send yourself), asks for what it doesn't know, never types passwords or numbers."""
-    from argus.worker.browser import FILL_ONLY, run_task
+    from argus.worker.browser import FILL_ONLY
 
     goal = str(ctx.input.get("goal") or "").strip() or "Fill in this form with what you know; ask for the rest"
     if ctx.dry_run:
@@ -690,8 +718,8 @@ def fill(ctx: Context):
     got = ctx.step("window", window)
     if not got["hwnd"]:
         return {"done": False, "problem": got["problem"]}
-    out = run_task(ctx, surface_for(ctx, got["hwnd"]), goal + " (fill fields only; the user presses the buttons)",
-                   tag="fill", allow=FILL_ONLY)
+    out = shown_task(ctx, surface_for(ctx, got["hwnd"]), got["hwnd"],
+                     goal + " (fill fields only; the user presses the buttons)", tag="fill", allow=FILL_ONLY)
     filled = int(out.get("steps") or 0)
     if out.get("done"):
         return {"done": True, "window": got["title"], "filled": filled,
@@ -759,6 +787,52 @@ def _bring_over(ctx: Context, name: str) -> bool:
         desk.move(w.hwnd, ws)
     _remember(ctx, desk, w)
     return True
+
+
+YOUR_CHROME_OFF = ("Your Chrome hasn't allowed me in. In Chrome, open chrome://inspect/#remote-debugging and turn on "
+                   "remote debugging (Chrome 144 or newer), then ask me again; Chrome will ask you to allow me.")
+
+
+def your_chrome_for(ctx: Context, endpoint: str) -> Any:
+    """Your own Chrome, attached (a fake one in the tests)."""
+    made = getattr(ctx, "your_chrome", None)
+    if made is not None:
+        return made
+    from argus.worker.browser import YourChrome
+
+    return YourChrome(endpoint, show_cursor=shows_cursor(ctx))
+
+
+@workflow(PLUGIN, "your_chrome")
+def your_chrome(ctx: Context):
+    """A task in your own Chrome, only when you ask for it: a new window there (never your tabs), the same guard
+    rails as Ari's own browser. Chrome's remote-debugging switch has to be on, and Chrome asks you each time."""
+    from argus.worker.browser import chrome_user_data, run_task, your_chrome_endpoint
+
+    goal = str(ctx.input.get("goal") or "").strip()
+    if not goal:
+        raise PermanentError("what should I do in your Chrome?")
+    if str(ctx.config.get("your_chrome", True)).lower() in ("false", "0", "no"):
+        return {"done": False, "problem": "working in your own Chrome is switched off in my Workstation settings"}
+    url = str(ctx.input.get("url") or "").strip()
+    start = page_url(url) if url else None
+    if ctx.dry_run:
+        return {"would_do": goal, "in": "your Chrome", "dry_run": True}
+    endpoint = your_chrome_endpoint(chrome_user_data(str(ctx.config.get("browser") or "chrome")))
+    if endpoint is None:
+        return {"done": False, "problem": YOUR_CHROME_OFF}
+    try:
+        chrome = your_chrome_for(ctx, endpoint)
+    except Exception as e:  # noqa: BLE001 - you said no, or Chrome closed meanwhile
+        log.info("your Chrome refused or went away: %s", e)
+        return {"done": False, "problem": "Chrome didn't let me in. Press Allow when Chrome asks, then try again."}
+    try:
+        out = run_task(ctx, chrome, goal, start_url=start, tag="your chrome")
+    finally:
+        getattr(chrome, "close", lambda: None)()
+    if out.get("handover"):
+        return {**out, "handed_to_you": True, "in": "your Chrome"}
+    return {**out, "in": "your Chrome", "window": "Ari's window in your Chrome"}
 
 
 @workflow(PLUGIN, "spotify")

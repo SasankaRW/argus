@@ -335,3 +335,144 @@ def test_load_tab_group_logs_and_returns_none_when_refused(caplog):
 
 def test_load_tab_group_without_a_browser_object():
     assert br.load_tab_group(SimpleNamespace(browser=None)) is None
+
+
+# ---------------------------------------------------------------- Ari's cursor in the page, and Take over
+
+
+class _Page:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def evaluate(self, js, arg):
+        if self.fail:
+            raise RuntimeError("page gone")
+        self.calls.append((js, arg))
+        return True
+
+
+def test_point_at_draws_the_cursor_in_the_middle_and_waits_for_the_glide():
+    page, slept = _Page(), []
+    assert br.point_at(page, {"x": 100, "y": 50, "width": 200, "height": 20}, True, sleep=slept.append)
+    js, arg = page.calls[0]
+    assert js is br.CURSOR_JS and arg == [200.0, 60.0, True]
+    assert slept == [br.GLIDE_S]
+
+
+def test_point_at_aims_near_the_top_of_tall_things():
+    page = _Page()
+    br.point_at(page, {"x": 0, "y": 0, "width": 40, "height": 400}, False, sleep=lambda s: None)
+    assert page.calls[0][1] == [20.0, 18, False]
+
+
+def test_point_at_without_a_box_or_on_a_page_that_refuses_does_nothing():
+    assert br.point_at(_Page(), None, True, sleep=lambda s: None) is False
+    slept = []
+    assert br.point_at(_Page(fail=True), {"x": 0, "y": 0, "width": 2, "height": 2}, True, sleep=slept.append) is False
+    assert slept == []
+
+
+def test_cursor_script_never_takes_clicks_and_respects_reduced_motion():
+    assert "pointer-events:none" in br.CURSOR_JS and "prefers-reduced-motion" in br.CURSOR_JS
+    assert "attachShadow({mode: 'closed'})" in br.CURSOR_JS and "#f8d8fe" in br.CURSOR_JS
+
+
+def test_take_over_stops_the_task_and_hands_it_to_you():
+    b = FakeBrowser({"/": {"title": "Home", "items": [{"n": 1, "role": "button", "name": "Next"}]}}, "/")
+    b.taken = lambda: True
+    out = br.run_task(SimpleNamespace(step=lambda name, fn, *a, **k: fn(*a, **k), store=None, config={}), b,
+                      "press next")
+    assert out["handover"] and out["taken"] and "took over" in out["problem"]
+    assert b.did == []
+
+
+def test_a_broken_take_over_check_never_stops_the_task():
+    def boom():
+        raise OSError("overlay gone")
+
+    assert br.taken_over(SimpleNamespace(taken=boom)) is False
+    assert br.taken_over(SimpleNamespace()) is False
+
+
+# ---------------------------------------------------------------- Ari in your own Chrome
+
+
+def test_your_chrome_address_comes_from_its_devtools_file(tmp_path):
+    assert br.your_chrome_endpoint(tmp_path) is None  # remote debugging not allowed: no file
+    (tmp_path / "DevToolsActivePort").write_text("9333\n/devtools/browser/abc-123\n", encoding="utf-8")
+    assert br.your_chrome_endpoint(tmp_path) == "ws://127.0.0.1:9333/devtools/browser/abc-123"
+    for bad in ("", "9333\n", "x\n/devtools/browser/a\n", "70000\n/devtools/browser/a\n", "9333\nnot-a-path\n"):
+        (tmp_path / "DevToolsActivePort").write_text(bad, encoding="utf-8")
+        assert br.your_chrome_endpoint(tmp_path) is None, bad
+
+
+def test_your_chrome_folder_is_the_browsers_own_profile(monkeypatch, tmp_path):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert br.chrome_user_data() == tmp_path / "Google/Chrome/User Data"
+    assert br.chrome_user_data("edge") == tmp_path / "Microsoft/Edge/User Data"
+
+
+def _yours(monkeypatch, tmp_path, port=True):
+    monkeypatch.setattr(br, "chrome_user_data", lambda which="chrome": tmp_path)
+    if port:
+        (tmp_path / "DevToolsActivePort").write_text("9333\n/devtools/browser/x\n", encoding="utf-8")
+
+
+class Closing(FakeBrowser):
+    closed = 0
+
+    def close(self):
+        self.closed += 1
+
+
+def test_your_chrome_does_the_task_in_its_own_window_and_lets_go(monkeypatch, tmp_path):
+    _yours(monkeypatch, tmp_path)
+    b = Closing(SITE, "https://shop.example/")
+    c = plug_ctx(FakeDesk([]), None, {"goal": "search kettle"}, your_chrome=b,
+                 decisions=[{"do": "type", "n": 1, "text": "kettle"}, {"do": "done", "answer": "Found 3 kettles."}])
+    out = ws.your_chrome(c)
+    assert out["done"] and out["in"] == "your Chrome" and b.did[0]["text"] == "kettle" and b.closed == 1
+
+
+def test_your_chrome_says_how_to_allow_it_when_the_switch_is_off(monkeypatch, tmp_path):
+    _yours(monkeypatch, tmp_path, port=False)
+    out = ws.your_chrome(plug_ctx(FakeDesk([]), None, {"goal": "check my mail"}))
+    assert not out["done"] and "chrome://inspect/#remote-debugging" in out["problem"]
+
+
+def test_your_chrome_when_you_say_no_or_switch_it_off(monkeypatch, tmp_path):
+    _yours(monkeypatch, tmp_path)
+
+    def refused(ctx, endpoint):
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(ws, "your_chrome_for", refused)
+    out = ws.your_chrome(plug_ctx(FakeDesk([]), None, {"goal": "check my mail"}))
+    assert not out["done"] and "Allow" in out["problem"]
+    c = plug_ctx(FakeDesk([]), None, {"goal": "check my mail"})
+    c.config["your_chrome"] = False
+    assert "switched off" in ws.your_chrome(c)["problem"]
+
+
+def test_your_chrome_keeps_the_guard_rails(monkeypatch, tmp_path):
+    _yours(monkeypatch, tmp_path)
+    login = {"https://bank.example/": {"title": "Sign in", "items": [
+        {"n": 2, "role": "textbox", "name": "", "type": "password"}]}}
+    b = Closing(login, "https://bank.example/")
+    out = ws.your_chrome(plug_ctx(FakeDesk([]), None, {"goal": "pay the bill"}, your_chrome=b,
+                                  decisions=[{"do": "type", "n": 2, "text": "hunter2"}]))
+    assert out["handover"] and b.did == [] and b.closed == 1
+
+
+def test_the_browser_thread_ends_when_stopped():
+    d = br._Driver()
+    assert d.call(lambda: 41 + 1) == 42
+    d.stop()
+    import threading
+    import time
+
+    for _ in range(100):
+        if not any(t.name == "ari-browser" and t.is_alive() for t in threading.enumerate()):
+            break
+        time.sleep(0.01)
+    assert not any(t.name == "ari-browser" and t.is_alive() for t in threading.enumerate())
