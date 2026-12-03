@@ -31,9 +31,11 @@ import concurrent.futures
 import hashlib
 import json
 import logging
+import os
 import queue
 import re
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
@@ -226,7 +228,10 @@ class _Driver:
 
     def _run(self) -> None:
         while True:
-            fn, fut = self.q.get()
+            item = self.q.get()
+            if item is None:  # stop(): the thread ends
+                return
+            fn, fut = item
             if not fut.set_running_or_notify_cancel():
                 continue
             try:
@@ -238,6 +243,9 @@ class _Driver:
         fut: concurrent.futures.Future = concurrent.futures.Future()
         self.q.put((fn, fut))
         return fut.result(timeout)
+
+    def stop(self) -> None:
+        self.q.put(None)
 
 
 # The extension that keeps Ari's tabs in one "Ari" group (ari_tabs/). Chrome 137+ ignores --load-extension, so it is
@@ -271,6 +279,66 @@ def load_tab_group(ctx: Any) -> str | None:
     return str(got.get("id")) if isinstance(got, dict) and got.get("id") else None
 
 
+# Ari's cursor in the page: a lilac pointer with an "Ari" tag that glides to what Ari will use and ripples on a click.
+# Drawn in a closed shadow root (the page's styles can't touch it), never takes a click, fades after a few idle
+# seconds, and doesn't glide or ripple under the reduced-motion setting. Ari still acts through Playwright: this is
+# only so you can see where.
+CURSOR_JS = r"""([x, y, click]) => {
+  let host = document.getElementById('__ari_cursor');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = '__ari_cursor';
+    host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none';
+    const root = host.attachShadow({mode: 'closed'});
+    root.innerHTML = `<style>
+      .c{position:fixed;left:0;top:0;pointer-events:none;opacity:0;
+         transition:transform 450ms cubic-bezier(.05,.7,.1,1),opacity 300ms}
+      .t{position:absolute;left:18px;top:18px;background:#573e5c;color:#f8d8fe;padding:3px 10px;
+         font:600 12px/1.4 "Roboto Flex","Segoe UI",system-ui,sans-serif;border-radius:999px;white-space:nowrap}
+      .r{position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;
+         border:2px solid #8a5a92;opacity:0;pointer-events:none}
+      .r.go{animation:rip 600ms cubic-bezier(.2,0,0,1)}
+      @keyframes rip{from{transform:scale(.4);opacity:.9}to{transform:scale(3.2);opacity:0}}
+      @media (prefers-reduced-motion: reduce){.c{transition:opacity 300ms}.r.go{animation:none}}
+    </style><div class="r"></div><div class="c"><svg width="22" height="24" viewBox="0 0 22 24"
+      style="display:block;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))">
+      <path d="M2 2 L2 19 L7 14.5 L10.5 22 L13.5 20.6 L10 13.4 L17 13.4 Z"
+      fill="#f8d8fe" stroke="#573e5c" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      <span class="t">Ari</span></div>`;
+    host.__ari = {c: root.querySelector('.c'), r: root.querySelector('.r'), idle: 0};
+    (document.body || document.documentElement).appendChild(host);
+  }
+  const a = host.__ari;
+  a.c.style.transform = `translate(${x}px, ${y}px)`;
+  a.c.style.opacity = '1';
+  if (click) {
+    setTimeout(() => {
+      a.r.style.left = x + 'px'; a.r.style.top = y + 'px';
+      a.r.classList.remove('go'); void a.r.offsetWidth; a.r.classList.add('go');
+    }, 420);
+  }
+  clearTimeout(a.idle);
+  a.idle = setTimeout(() => { a.c.style.opacity = '0'; }, 4000);
+  return true;
+}"""
+GLIDE_S = 0.45  # the cursor's glide (CURSOR_JS), waited for before the click so you see where it goes
+POINTED = ("click", "type", "select")
+
+
+def point_at(page: Any, box: dict | None, click: bool, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Shows Ari's cursor going to the middle of `box` (Playwright's bounding box) before Ari acts there."""
+    if not box:
+        return False
+    x, y = box["x"] + box["width"] / 2, box["y"] + min(box["height"] / 2, 18)
+    try:
+        page.evaluate(CURSOR_JS, [x, y, click])
+    except Exception:  # noqa: BLE001 - a page that won't take it (a PDF, a page going away): act without the cursor
+        log.debug("Ari's cursor not drawn", exc_info=True)
+        return False
+    sleep(GLIDE_S)
+    return True
+
+
 class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
     """One per worker process (`get`). `placed(before)` is called after the window appears, with the windows that
     existed before, so the Workstation plugin can move the new window there."""
@@ -280,10 +348,11 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
 
     @classmethod
     def get(cls, profile: str, channel: str, place: Callable[[], None] | None = None,
-            group_tabs: bool = True) -> AriBrowser:
+            group_tabs: bool = True, show_cursor: bool = True) -> AriBrowser:
         with cls._lock:
             if cls._one is None or not cls._one.alive():
                 cls._one = AriBrowser(profile, channel, place, group_tabs)
+            cls._one.show_cursor = show_cursor
             return cls._one
 
     def __init__(self, profile: str, channel: str, place: Callable[[], None] | None, group_tabs: bool = True):
@@ -294,6 +363,7 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
         self.d = _Driver()
         self.place = place or (lambda: None)
         self.page = None
+        self.show_cursor = True
 
         def start():
             from playwright.sync_api import sync_playwright
@@ -338,6 +408,13 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
             p = self.page
             el = p.locator(f'[data-ari-n="{step.get("n")}"]').first
             kind = step["do"]
+            if self.show_cursor and kind in POINTED:
+                try:
+                    el.scroll_into_view_if_needed(timeout=2000)  # Playwright would scroll for the click anyway
+                    box = el.bounding_box(timeout=2000)
+                except Exception:  # noqa: BLE001 - not found or hidden: the act below says so
+                    box = None
+                point_at(p, box, kind == "click")
             if kind == "click":
                 el.click(timeout=8000)
             elif kind == "type":
@@ -377,6 +454,74 @@ class AriBrowser:  # pragma: no cover - needs Playwright and a real Chrome
         return self.d.call(lambda: fn(self.page))
 
 
+# ------------------------------------------------------------------ your own Chrome
+
+
+def chrome_user_data(which: str = "chrome") -> Path:
+    """Your browser's own profile folder (where it writes DevToolsActivePort once you allow remote debugging)."""
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    return base / ("Microsoft/Edge/User Data" if which == "edge" else "Google/Chrome/User Data")
+
+
+def your_chrome_endpoint(user_data: Path) -> str | None:
+    """The address of your running browser, from the DevToolsActivePort file it writes while remote debugging is
+    allowed (chrome://inspect/#remote-debugging, Chrome 144+): the port on the first line, the path on the second.
+    None when it isn't allowed, or the browser isn't running."""
+    try:
+        lines = [x.strip() for x in (user_data / "DevToolsActivePort").read_text(encoding="utf-8").splitlines()
+                 if x.strip()]
+    except OSError:
+        return None
+    if len(lines) < 2 or not lines[0].isdigit() or not 0 < int(lines[0]) < 65536 or not lines[1].startswith("/"):
+        return None
+    return f"ws://127.0.0.1:{int(lines[0])}{lines[1]}"
+
+
+class YourChrome(AriBrowser):  # pragma: no cover - needs your running Chrome
+    """Ari in your own Chrome, only when you ask: attached through Chrome's own remote-debugging switch (Chrome asks
+    you to allow it), working in a new window of its own, never in your tabs. `close` lets go and leaves the window
+    open with what Ari found; Chrome keeps running."""
+
+    def __init__(self, endpoint: str, show_cursor: bool = True):  # noqa: D107 - not AriBrowser's launch
+        try:
+            import playwright.sync_api  # noqa: F401
+        except ImportError:
+            raise RuntimeError("Ari's browser needs Playwright: pip install -e .[plugins]") from None
+        self.d = _Driver()
+        self.place = lambda: None  # your window stays where you are
+        self.page = None
+        self.show_cursor = show_cursor
+
+        def start():
+            from playwright.sync_api import sync_playwright
+
+            self.pw = sync_playwright().start()
+            try:
+                self.browser = self.pw.chromium.connect_over_cdp(endpoint, timeout=60000)  # you press Allow
+                self.ctx = self.browser.contexts[0]
+                cdp = self.browser.new_browser_cdp_session()
+                with self.ctx.expect_page() as made:
+                    cdp.send("Target.createTarget", {"url": "about:blank", "newWindow": True})
+                self.page = made.value
+            except Exception:
+                self.pw.stop()
+                raise
+
+        try:
+            self.d.call(start, timeout=75)
+        except BaseException:
+            self.d.stop()
+            raise
+
+    def close(self) -> None:
+        try:
+            self.d.call(self.pw.stop, timeout=10)  # lets go of Chrome; it and Ari's window stay open
+        except Exception:  # noqa: BLE001
+            log.debug("letting go of your Chrome", exc_info=True)
+        finally:
+            self.d.stop()  # one job, one thread: it ends with the job
+
+
 # ------------------------------------------------------------------ doing a task
 
 
@@ -403,6 +548,15 @@ def replay(ctx: Any, browser: Any, recipe: list[dict], q: str, tag: str) -> bool
 ALL_STEPS = ("click", "type", "select", "press", "goto", "scroll", "done", "ask")
 MOUSE_IDLE_S = 5.0  # the real mouse without asking only after you haven't touched the PC for this long
 FILL_ONLY = ("type", "select", "done", "ask")  # your own window: Ari fills fields, you press the buttons
+
+
+def taken_over(surface: Any) -> bool:
+    """Sas pressed Take over on the frame round the window Ari is using (worker/overlay.py)."""
+    taken = getattr(surface, "taken", None)
+    try:
+        return bool(taken()) if callable(taken) else False
+    except Exception:  # noqa: BLE001 - a broken overlay never stops the task
+        return False
 
 
 def run_task(ctx: Any, browser: Any, goal: str, **kw: Any) -> dict:
@@ -498,6 +652,9 @@ def _run_task(ctx: Any, browser: Any, goal: str, *, shown: dict, start_url: str 
     trace: list[dict] = shown.setdefault("trace", [])
     seen = ""  # the screen's fingerprint at the last look
     for i in range(MAX_STEPS):
+        if taken_over(browser):
+            trace.append({"kind": "taken", "step": i + 1})
+            return {"done": False, "handover": True, "taken": True, "problem": "you took over, so I stopped"}
         page = ctx.step(f"{tag} look {i + 1}", browser.snapshot)
         items = {it["n"]: it for it in page["items"]}
         fp = fingerprint(page)

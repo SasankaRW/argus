@@ -13,7 +13,7 @@ capabilities:
   asks_on_island: true       # Ari working for you asks: said aloud and on the island too
   needs_child_session: true  # its jobs go to Ari's child session while that worker is online
 
-workflows: [search, browse, do, spotify, in_app, fill, open_app, give, take, status]
+workflows: [search, browse, do, your_chrome, spotify, in_app, fill, open_app, give, take, status]
 
 permissions:
   files: {read: [], write: [], delete: none}
@@ -23,6 +23,8 @@ config:
   browser: {type: choice, choices: [chrome, edge], default: chrome, label: Ari's browser}
   spotify: {type: choice, choices: [app, web], default: app, label: "Play Spotify in the app or on the web (Ari's browser)"}
   group_tabs: {type: bool, default: true, label: "Keep Ari's tabs together in an \"Ari\" tab group"}
+  show_cursor: {type: bool, default: true, label: "Show Ari's cursor and a frame round the window Ari is working in"}
+  your_chrome: {type: bool, default: true, label: "Let Ari work in your own Chrome when you ask (Chrome asks you to allow it each time)"}
   search_url: {type: text, default: "https://www.google.com/search?q={q}", label: "Search address ({q} is the search)"}
   always_look:
     type: bool
@@ -57,6 +59,15 @@ ari:
         find something, fill a form, click through pages. Asks before sending, buying, deleting or posting, asks for details it doesn't
         know, hands the window over for passwords and card numbers."
       workflow: do
+      input:
+        goal: {type: string, description: what to do, in the user's words}
+        url: {type: string, description: "the site to start on (https://...), if known"}
+      required: [goal]
+    - name: do_in_my_chrome
+      description: "A task in the user's OWN Chrome, only when they say so (\"in my Chrome\", \"where I'm signed
+        in\"): a new window there, never their tabs; Chrome asks them to allow it. Asks before sending, buying or
+        deleting. Otherwise use do_in_browser."
+      workflow: your_chrome
       input:
         goal: {type: string, description: what to do, in the user's words}
         url: {type: string, description: "the site to start on (https://...), if known"}

@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari shows its work:** a lilac "Ari" cursor in Ari's browser, and a frame with a Take over button round the app window Ari works in. **Ari in your Chrome:** say "in my Chrome" and Ari works in a new window of your own Chrome (turn on chrome://inspect/#remote-debugging; Chrome asks each time).
+
 - **Ari's tabs:** the tabs in Ari's browser stay together in one purple "Ari" tab group (setting `group_tabs`, on by default).
 
 - **Docs:** what Ari got wrong in real use, the research behind the fixes, before and after scores, and a comparison of the models on the PC (docs/superpowers/specs/2026-12-03-smarter-ari-design.md).
