@@ -742,6 +742,10 @@ MAKE_IT = re.compile(_F + r"(?:make it|change it to|set it to|actually)\s+(?P<n>
                      re.I)
 SAME_TO = re.compile(_F + r"(?:send|say|text|tell)\s+(?:the same(?: thing| message)?|that|it|this)(?: too)?\s+to\s+"
                      r"(?P<to>[\w' -]{1,30}?)(?: too| as well)?\W*$", re.I)
+SWITCH_IT = re.compile(_F + r"(?:(?:now\s+|and\s+|okay\s+)?(?:turn|switch|put|flip)\s+(?:it|that|this)(?:\s+back)?\s+"
+                      r"(?P<s>on|off)|(?P<s2>on|off)(?:\s+(?:again|now|please))?)(?:\s+(?:again|now|please))?\W*$",
+                      re.I)
+SWITCHES = ("phone_torch", "phone_dnd")  # tools whose one argument is state on / off: "turn it off" means them again
 OPEN_IT = re.compile(_F + r"(?:open|show me|show)\s+(?:it|that|that file|the file|this one|that one)\W*$", re.I)
 NTH = re.compile(_F + r"(?:show(?: me)?|open|read|what'?s|what is|tell me about)?\s*(?:the\s+)?(?P<ord>first|second|"
                  r"third|fourth|fifth|last|1st|2nd|3rd|4th|5th)(?:\s+(?:one|issue|ticket))?\W*$", re.I)
@@ -813,6 +817,10 @@ def follow_on(tools: dict[str, dict], text: str, thread: dict | None,
             place = m.group("place").strip()
             keep = {k: v for k, v in args.items() if k != "place"}
             return "weather", {**keep, "place": place[:1].upper() + place[1:]}
+    if name in SWITCHES and name in tools:
+        m = SWITCH_IT.match(t)
+        if m:
+            return name, {"state": (m.group("s") or m.group("s2")).lower()}
     if name == "add_to_list" and "add_to_list" in tools:
         m = ALSO.match(t)
         if m and _just_a_thing(m.group("x"), 4):
