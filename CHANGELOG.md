@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari understands everyday talk better:** one word no longer fills the tools Ari considers ("a new phone for 45k" reaches the money advisor, not 13 phone tools), "hear" and "afford" mean music and money, and "now for Tokyo" after a search searches again. Ari's test set gets 30 cases that sound like real speech.
+
 - **Ari:** "turn it off" right after the torch (or Do Not Disturb) turns that off.
 
 - **Health check:** warns when the embedding model (`nomic-embed-text`) isn't pulled. Without it, Ari picks tools and searches your notes by words only.

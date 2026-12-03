@@ -222,7 +222,9 @@ _ALSO = {"flashlight": "torch", "light": "torch", "loud": "volume", "quiet": "vo
          "message": "whatsapp", "text": "whatsapp", "launch": "open", "start": "open", "shut": "close",
          "computer": "pc", "laptop": "pc", "todo": "issue", "task": "issue", "ticket": "issue",
          "pdf": "pdf", "photo": "image", "picture": "image", "remind": "schedule", "server": "lab",
-         "homelab": "lab"}
+         "homelab": "lab", "hear": "play", "listen": "play", "beat": "music", "tune": "music",
+         "afford": "money", "spend": "money", "spent": "money", "cost": "money", "budget": "money",
+         "payday": "money", "bill": "money", "salary": "money"}
 
 
 def _words(x: str) -> set[str]:
@@ -237,6 +239,7 @@ def _words(x: str) -> set[str]:
 
 
 MEANING_WEIGHT = 12.0  # a cosine of 0.6 counts like 2 shared words in a name, so meaning leads and words break ties
+FAMILY = 6  # at most this many offered tools of one kind (the phone has 16)
 APP_TOOLS = 4  # with an app in use (the thread), up to this many of its own tools are always offered
 
 
@@ -259,7 +262,16 @@ def closest(tools: dict[str, dict], text: str, keep: int = 14, sims: dict[str, f
         return sc
 
     ranked = sorted(((score(n, t), n) for n, t in tools.items()), key=lambda x: -x[0])
-    pick = {n for sc, n in ranked[:keep] if sc > 0}  # nothing fits by its words: the always-useful few only
+    # at most FAMILY tools of one kind (phone_, list_...), so one word ("a new phone for 45k") can't fill the list
+    # and push out the tool that fits (money_advice); the best of each kind stay
+    per: dict[str, int] = {}
+    fair = []
+    for sc, n in ranked:
+        kind = n.split("_", 1)[0]
+        if sc > 0 and per.get(kind, 0) < FAMILY:
+            per[kind] = per.get(kind, 0) + 1
+            fair.append(n)
+    pick = set(fair[:keep])  # nothing fits by its words: the always-useful few only
     apps = [w for w in _words(app) if len(w) > 3] if app else []
     if apps:
         own = [n for _, n in ranked if any(w in n.lower() or w in str(tools[n].get("does") or "").lower()
@@ -745,6 +757,9 @@ SAME_TO = re.compile(_F + r"(?:send|say|text|tell)\s+(?:the same(?: thing| messa
 SWITCH_IT = re.compile(_F + r"(?:(?:now\s+|and\s+|okay\s+)?(?:turn|switch|put|flip)\s+(?:it|that|this)(?:\s+back)?\s+"
                       r"(?P<s>on|off)|(?P<s2>on|off)(?:\s+(?:again|now|please))?)(?:\s+(?:again|now|please))?\W*$",
                       re.I)
+NOW_FOR = re.compile(_F + r"(?:now|and|what about|how about|same (?:thing )?for|do the same for)\s+"
+                     r"(?:for\s+|in\s+|with\s+)?(?P<x>[\w .'&-]{1,40}?)(?:\s+(?:instead|too|now))?\W*$", re.I)
+SEARCHES = ("search_in_browser", "web_search")  # "now for Tokyo" after a search: the same search, that one thing new
 SWITCHES = ("phone_torch", "phone_dnd")  # tools whose one argument is state on / off: "turn it off" means them again
 OPEN_IT = re.compile(_F + r"(?:open|show me|show)\s+(?:it|that|that file|the file|this one|that one)\W*$", re.I)
 NTH = re.compile(_F + r"(?:show(?: me)?|open|read|what'?s|what is|tell me about)?\s*(?:the\s+)?(?P<ord>first|second|"
@@ -817,6 +832,11 @@ def follow_on(tools: dict[str, dict], text: str, thread: dict | None,
             place = m.group("place").strip()
             keep = {k: v for k, v in args.items() if k != "place"}
             return "weather", {**keep, "place": place[:1].upper() + place[1:]}
+    if name in SEARCHES and name in tools and args.get("query"):
+        m = NOW_FOR.match(t)
+        x = m.group("x").strip() if m else ""
+        if x and x.lower() not in _NOT_PLACE and _just_a_thing(x, 4):
+            return name, {**args, "query": swapped(str(args["query"]), x)}
     if name in SWITCHES and name in tools:
         m = SWITCH_IT.match(t)
         if m:
@@ -864,6 +884,13 @@ def follow_on(tools: dict[str, dict], text: str, thread: dict | None,
         if m:
             return "read_email", {"which": "from " + (m.group("who") or m.group("who2")).strip()}
     return None
+
+
+def swapped(query: str, new: str) -> str:
+    """The search again with its one varying part changed: "cheap flights to Bangkok" + "Tokyo" -> "cheap flights to
+    Tokyo" (the part after its last to / in / for / near / from); with no such part, the new words alone."""
+    m = re.match(r"^(?P<head>.*\b(?:to|in|for|near|from|at)\s+)\S.*$", query, re.I)
+    return f"{m.group('head')}{new}" if m else new
 
 
 def _paths_found(history: list[dict] | None) -> list[str]:

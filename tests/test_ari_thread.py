@@ -237,3 +237,14 @@ def test_turn_it_off_after_a_switch_is_that_switch_again():
     assert follow_on(tools, "off", _after("phone_dnd", {"state": "on"})) == ("phone_dnd", {"state": "off"})
     assert follow_on(tools, "turn it off and play some music", torch) is None  # more than the switch: the model
     assert follow_on(tools, "turn it off", _after("set_volume", {"level": 30})) is None  # not a switch
+
+
+def test_now_for_another_place_after_a_search_is_the_same_search():
+    tools = {n: {} for n in ("search_in_browser", "web_search", "weather")}
+    s = _after("search_in_browser", {"query": "cheap flights to Bangkok"}, "Searching for that.")
+    assert follow_on(tools, "now for Tokyo", s) == ("search_in_browser", {"query": "cheap flights to Tokyo"})
+    assert follow_on(tools, "what about Singapore instead", s) == ("search_in_browser",
+                                                                    {"query": "cheap flights to Singapore"})
+    w = _after("web_search", {"query": "python release notes"})
+    assert follow_on(tools, "and rust", w) == ("web_search", {"query": "rust"})
+    assert follow_on(tools, "now for it", s) is None and follow_on(tools, "and how are you doing today", s) is None
