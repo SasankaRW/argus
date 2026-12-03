@@ -192,7 +192,10 @@ class AriClient:
                         log.debug("no partial reply", extra={"error": str(e)[:120]})
                 if n % 2 and on_partial is not None:
                     continue  # the turn itself every 0.3 s
-                turns = json.loads(self._req("GET", f"/ari/{self.conv}"))["turns"]
+                conv_now = json.loads(self._req("GET", f"/ari/{self.conv}"))
+                if turn_id and turn_id in (conv_now.get("ignored") or []):
+                    return {"reply": "", "ignored": True}  # not said to Ari (the TV, a call): say nothing
+                turns = conv_now["turns"]
                 # this question's own turn (by id, else by job): never an older answer that happens to be last
                 mine = next((t for t in turns if (turn_id and t.get("id") == turn_id) or t.get("job_id") == job), None)
                 if mine is not None and mine.get("text"):

@@ -275,11 +275,45 @@ def turns(conn: sqlite3.Connection, conv: str, limit: int = 200) -> list[dict[st
                         " ORDER BY id", (conv, limit)).fetchall()
     out = []
     for r in rows:
+        if is_ignored(r["meta"]):
+            continue  # heard, but not said to Ari: not part of the chat
         d = dict(r)
         d["pending"] = json.loads(d["pending"]) if d["pending"] else None
         d["used"] = json.loads(d["used"]) if d.get("used") else None
         out.append(d)
     return out
+
+
+IGNORED = '{"ignored": true}'  # a turn's meta: heard without "Hey Ari" and not said to Ari
+
+
+def is_ignored(meta: str | None) -> bool:
+    """Is this turn's meta marked ignored? (parsed, so keys added later, like the listener's timings, don't matter)"""
+    if not meta or '"ignored"' not in meta:
+        return False
+    try:
+        m = json.loads(meta)
+    except ValueError:
+        return False
+    return isinstance(m, dict) and m.get("ignored") is True
+
+
+def mark_ignored(conn: sqlite3.Connection, conv: str, ari_turn: int, heard: str, why: str = "") -> None:
+    """What the mic heard wasn't said to Ari (the TV, a call): Ari's turn stays empty and both turns are marked, so
+    they never show in the chat or reach the next answer as context (`turns` leaves them out)."""
+    conn.execute("UPDATE ari_turns SET text = '', meta = ? WHERE id = ?",
+                 (json.dumps({"ignored": True, "why": why[:120]}), ari_turn))
+    r = conn.execute("SELECT id, text FROM ari_turns WHERE conv = ? AND role = 'you' AND id < ? ORDER BY id DESC"
+                     " LIMIT 1", (conv, ari_turn)).fetchone()
+    if r is not None and WAKE.sub("", str(r["text"] or "")).strip() == heard.strip():
+        conn.execute("UPDATE ari_turns SET meta = ? WHERE id = ?", (IGNORED, r["id"]))
+
+
+def ignored_turns(conn: sqlite3.Connection, conv: str) -> list[int]:
+    """Ari's turns in this chat that went unanswered because what was heard wasn't for Ari (newest 20)."""
+    rows = conn.execute("SELECT id, meta FROM ari_turns WHERE conv = ? AND role = 'ari' AND meta LIKE '%\"ignored\"%'"
+                        " ORDER BY id DESC LIMIT 20", (conv,))
+    return [int(r[0]) for r in rows if is_ignored(r[1])]
 
 
 def open_question(conn: sqlite3.Connection, conv: str, max_age: float | None = None) -> dict[str, Any] | None:

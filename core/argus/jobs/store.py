@@ -232,11 +232,15 @@ class JobStore:
         if job.plugin == "ari" and job.workflow == "think" and dst in (S.SUCCEEDED, S.DEAD):  # cancelled: no answer
             # Ari's answer is ready: the Ari pill (Helios, the PC's popup) shows it
             try:
-                reply = str((json.loads(fields.get("result") or "null") or {}).get("reply") or "")
+                res = json.loads(fields.get("result") or "null") or {}
+                reply, ignored = str(res.get("reply") or ""), bool(res.get("ignored"))
             except (ValueError, AttributeError):
-                reply = ""
-            self._event(conn, now, "ari.state", job, data={
-                "phase": "done", "text": (reply or "Sorry, I couldn't answer that just now.")[:300]})
+                reply, ignored = "", False
+            if ignored:  # what was heard wasn't said to Ari (the TV, a call): nothing to show
+                self._event(conn, now, "ari.state", job, data={"phase": "idle", "text": ""})
+            else:
+                self._event(conn, now, "ari.state", job, data={
+                    "phase": "done", "text": (reply or "Sorry, I couldn't answer that just now.")[:300]})
         return self._get(conn, job.id)
 
     def _check_lease(self, job: Job, worker: str, now: float) -> None:

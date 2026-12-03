@@ -481,6 +481,7 @@ class Talk:
     hold_s: float = 45.0
     # After Ari asked you something ("How was your day?"), your answer may be long: a turn can last this long
     long_turn_s: float = 45.0
+    _called: bool = False  # the Talk button or "Hey Ari" alone: the next words are a request, never the TV
     _awaiting: bool = False  # Ari asked something ("Shall I?"), or Talk / "Hey Ari" alone: the next words are ours
     _held_text: str = ""  # what you said before "give me a moment"
     _hold_until: float = 0.0
@@ -520,6 +521,7 @@ class Talk:
             self.chime()
             self.report("listening")
             self._awaiting = True
+            self._called = True
             self._keep_talking()
 
     def frame(self, frame, voice: float) -> str | None:
@@ -637,6 +639,7 @@ class Talk:
             self.chime()
             self.report("listening")
             self._awaiting = True
+            self._called = True
             self._following = True  # waiting for the command: plain "listening", not the follow-up ring
             self._keep_talking()
             return "wake"
@@ -669,7 +672,10 @@ class Talk:
         self._following = False
         heard = {**({k: lang.get(k) for k in ("accepted", "top", "top_p")} if lang else {}),
                  **({"second_listen": True} if self.last_heard.get("second_listen") else {}),
-                 **({"follow_up": True} if self.in_conversation and not barged else {})}
+                 **({"follow_up": True} if self.in_conversation and not barged else {}),
+                 # no "Hey Ari" this time and not called with Talk: argusd checks it was said to Ari (the TV?)
+                 **({"no_wake": True} if self.in_conversation and not barged and rest is None and not self._called
+                    else {})}
         log.info("heard", extra={"text": command, **({"english": lang.get("accepted"), "lang": lang.get("top")}
                                                       if lang else {})})
         if self._pending is not None:  # more of the same utterance (a pause is not the end)
@@ -708,6 +714,7 @@ class Talk:
             return
         self._pending = None
         self._awaiting = False
+        self._called = False
         command, self.last_heard = p["text"], p["heard"]
         self._ask_seq += 1
         seq = self._ask_seq
