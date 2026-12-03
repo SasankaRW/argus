@@ -164,7 +164,7 @@ def test_capture_then_file_a_new_topic_then_add_to_it(tmp_path, monkeypatch):
         age(note)
         cap3 = vault / "00 Inbox" / "net.md"
         cap3.write_text("Docker compose: containers reach each other by service name on the default network. "
-                        "Image layers are shared too.", encoding="utf-8")
+                        "Each RUN makes a layer too; order steps so the slow ones are cached.", encoding="utf-8")
         r = run(cl, w, "file", path=str(cap3))
         assert r["state"] == "succeeded", r["error"]
         new = (vault / "Topics" / "Docker" / "Compose Networks.md").read_text(encoding="utf-8")

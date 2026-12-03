@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Notes vault:** broad topics instead of one note per fact, no repeated sections, a busy note or an unanswered question never leaves a note stuck in the Inbox, related links only between close notes, and a vault map (Maps/Vault map.canvas) with each area in its own colour.
+
 - **Ari watches your mail:** important new mail comes to your phone at once with what it says; dates in it go into your Google Calendar; promotions are skipped (local model only). **Diary notes:** events, dates and prices from your diary are kept in Ari's memory (Helios > Ari > Memory). **Forms:** Ari fills them from what it knows about you and asks for the rest.
 
 - **Ari shows its work:** a lilac "Ari" cursor in Ari's browser, and a frame with a Take over button round the app window Ari works in. **Ari in your Chrome:** say "in my Chrome" and Ari works in a new window of your own Chrome (turn on chrome://inspect/#remote-debugging; Chrome asks each time).
