@@ -84,8 +84,10 @@ def build_router(deps: Deps) -> APIRouter:
 
     @router.get("/ari-memory", dependencies=guarded)
     async def ari_memory() -> list[dict]:
-        """Everything you asked Ari to remember, newest first."""
-        return await argus.store.read(ari_mod.memories)
+        """Everything you asked Ari to remember, newest first. `doubt`: why one doesn't look like a fact about you
+        (Ari's own words kept by mistake): worth a look, never deleted on its own."""
+        rows = await argus.store.read(ari_mod.memories)
+        return [{**m, **({"doubt": why} if (why := ari_mod.not_a_fact(m["fact"])) else {})} for m in rows]
 
     @router.delete("/ari-memory/{memory_id}", dependencies=guarded)
     async def ari_forget(memory_id: int) -> dict:
@@ -94,6 +96,9 @@ def build_router(deps: Deps) -> APIRouter:
         return {"ok": True}
 
     async def _remember(x: dict) -> dict:
+        why = ari_mod.not_a_fact(str(x["fact"]))
+        if why:  # the model keeping Ari's own words as a fact about the user ("I can help you with…")
+            raise ToolError(f"not kept: {why}")
         mid = await argus.store.write(lambda c: ari_mod.remember(c, str(x["fact"])))
         return {"remembered": x["fact"], "id": mid}
 

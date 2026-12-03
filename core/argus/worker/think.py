@@ -26,6 +26,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .. import thread as thread_mod
+from ..ari.ari import not_a_fact
 from ..expressive import tidy
 from ..models import EscalationExhausted
 from .workflows import Context, PermanentError, ToolFailed, workflow
@@ -137,7 +138,7 @@ SENSITIVE = re.compile(r"\b(password|passcode|pin|otp|cvv|card|account number|ba
 def worth_keeping(fact: str, known: list[dict]) -> str:
     """The fact to offer to remember, or "": short, not secret-looking or sensitive, not known already."""
     f = " ".join(fact.split()).strip().rstrip(".")
-    if not (8 <= len(f) <= 160) or SENSITIVE.search(f):
+    if not (8 <= len(f) <= 160) or SENSITIVE.search(f) or not_a_fact(f):
         return ""
     words = set(re.findall(r"\w+", f.lower()))
     for k in known:

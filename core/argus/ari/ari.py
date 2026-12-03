@@ -594,15 +594,60 @@ def search_memory(conn: sqlite3.Connection, query: str, now: float, days: int = 
     return {"remembered": facts, "said_before": said, "past_chats": episodes_like(conn, query, now, k=4, days=days)}
 
 
+# What a model sometimes offers as "a fact about the user" but is Ari talking about itself ("I can assist with
+# tasks such as opening apps…", kept twice on 1 Oct 2026), or isn't a fact at all.
+ARI_ABOUT_ITSELF = re.compile(r"\b(?:assist|help) you\b|\bas (?:an?|your) (?:ai|assistant|language model)\b|"
+                              r"^(?:i|ari) (?:can|could|will|am able to|'?m able to|'?ll)\b.*\b(?:you|your)\b|"
+                              r"^(?:i am|i'?m) (?:ari|an? (?:ai|assistant|bot))\b|"
+                              r"\bmy (?:purpose|job|role) (?:is|here is) to (?:help|assist|serve)\b|"
+                              r"^i can (?:also )?assist with\b", re.I)
+
+
+def not_a_fact(fact: str) -> str | None:
+    """Why this shouldn't be kept as a memory about the user, or None (Ari talking about itself, a question)."""
+    f = " ".join(fact.split()).strip()
+    if len(f) < 4:
+        return "too short to be a fact"
+    if ARI_ABOUT_ITSELF.search(f):
+        return "that is about Ari, not the user: keep only what the user told you about themselves"
+    if f.endswith("?"):
+        return "a question, not a fact"
+    return None
+
+
+def _words_of(text: str) -> set[str]:
+    return {w for w in re.findall(r"\w+", text.lower()) if w not in _STOP}
+
+
 def remember(conn: sqlite3.Connection, fact: str) -> int:
+    """Keep a fact. A fuller wording of a fact already kept (every word of the old one is in the new one: "sister
+    Nimali lives in Kandy" -> "sister Nimali lives in Kandy with two cats") updates it instead of adding a near copy.
+    Anything else is a new memory: telling "brother Nimal lives in Galle" from an update of "brother Kasun lives in
+    Galle" takes more than shared words, so both are kept."""
     fact = re.sub(r"\s+", " ", fact).strip().rstrip(".")[:500]
     now = time.time()
     row = conn.execute("SELECT id FROM ari_memory WHERE lower(fact) = lower(?)", (fact,)).fetchone()
     if row:
         conn.execute("UPDATE ari_memory SET updated_at = ? WHERE id = ?", (now, row[0]))
         return int(row[0])
+    new = _words_of(fact)
+    for old in recall(conn, fact, 5) if len(new) >= 3 else []:
+        have = _words_of(old["fact"])
+        if have and have <= new and not _kinds_differ(old["fact"], fact):
+            conn.execute("UPDATE ari_memory SET fact = ?, updated_at = ? WHERE id = ?", (fact, now, old["id"]))
+            return int(old["id"])
     cur = conn.execute("INSERT INTO ari_memory (fact, created_at, updated_at) VALUES (?,?,?)", (fact, now, now))
     return int(cur.lastrowid or 0)
+
+
+def _kinds_differ(a: str, b: str) -> bool:
+    """One is a style memory ("How to talk to them: …") and the other isn't: never merged."""
+    return a.startswith(STYLE) != b.startswith(STYLE)
+
+
+def doubtful(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Memories already kept that don't look like facts about the user (to show, never deleted on their own)."""
+    return [{**m, "why": why} for m in memories(conn) if (why := not_a_fact(m["fact"]))]
 
 
 def recall(conn: sqlite3.Connection, query: str, k: int = 6) -> list[dict[str, Any]]:
