@@ -7,7 +7,7 @@ import { ago } from "./format";
 import { Ms } from "./m3";
 import {
   EXPOSURE_LABEL, type Findings, type PluginTraffic, type PortRow, SEVERITY_LABEL, evidenceLine, firewallLine,
-  firstFindings, hostsLine, machineName, status, summary,
+  firstFindings, hostsLine, machineName, portGroups, status, summary,
 } from "./securityData";
 
 function SelfCheck({ d }: { d: Findings }) {
@@ -58,7 +58,6 @@ function ToLookAt({ d }: { d: Findings }) {
 function Machines({ d }: { d: Findings }) {
   const [pick, setPick] = useState<string | null>(null);
   const [rows, setRows] = useState<PortRow[]>([]);
-  const [showAll, setShowAll] = useState(false);
   const m = d.machines.find((x) => x.machine === pick) ?? d.machines[0];
   useEffect(() => {
     if (!m) return;
@@ -66,10 +65,9 @@ function Machines({ d }: { d: Findings }) {
       .then((r) => setRows(r.ports)).catch(() => setRows([]));
   }, [m?.machine, m?.received]);
   if (!m) return null;
-  const visible = showAll ? rows : rows.filter((r) => r.exposure !== "local").slice(0, 12);
   return (
     <section className="sec-card">
-      <h2>Machines</h2>
+      <h2>Open ports <span className="sec-count">{rows.length} on {machineName(m.machine)}</span></h2>
       <div className="sec-tabs">
         {d.machines.map((x) => (
           <button key={x.machine} className={`sec-tab${x.machine === m.machine ? " on" : ""}`} onClick={() => setPick(x.machine)}>
@@ -77,24 +75,27 @@ function Machines({ d }: { d: Findings }) {
           </button>
         ))}
       </div>
-      <table className="sec-ports">
-        <tbody>
-          {visible.map((r) => (
-            <tr key={`${r.proto}${r.port}`}>
-              <td className="mono">{r.port}{r.proto === "udp" && <span className="sec-udp"> udp</span>}</td>
-              <td>{r.name || r.program}</td>
-              <td><span className={`sec-exp ${r.exposure}`}>{EXPOSURE_LABEL[r.exposure]}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="sec-more">
-        {m.listening} listening · {m.connections} connections · {firewallLine(m.firewall)} · reported {ago(m.received)}
+      <p className="sec-more" style={{ marginTop: 0 }}>
+        {m.connections} connections · {firewallLine(m.firewall)} · reported {ago(m.received)}
         {m.errors.length > 0 && <> · couldn't read: {m.errors.join("; ")}</>}
       </p>
-      {rows.length > visible.length || showAll ? (
-        <button className="sec-link" onClick={() => setShowAll(!showAll)}>{showAll ? "Only ports others can reach" : "Every port"}</button>
-      ) : null}
+      {portGroups(rows).map((g) => (
+        <details className="sec-group" key={g.exposure} open>
+          <summary><span className={`sec-exp ${g.exposure}`}>{EXPOSURE_LABEL[g.exposure]}</span> {g.title}
+            <span className="sec-count"> {g.rows.length}</span></summary>
+          <table className="sec-ports">
+            <tbody>
+              {g.rows.map((r) => (
+                <tr key={`${r.proto}${r.port}`}>
+                  <td className="mono">{r.port}</td>
+                  <td className="sec-proto">{r.proto}</td>
+                  <td>{r.name || r.program}{r.name && r.program ? <span className="sec-prog"> {r.program}</span> : null}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ))}
     </section>
   );
 }

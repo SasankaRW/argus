@@ -95,3 +95,14 @@ export function firewallLine(fw: Machine["firewall"]): string {
   const off = profiles.filter(([, on]) => !on).map(([p]) => p);
   return `firewall off${off.length ? ` (${off.join(", ")})` : ""}`;
 }
+
+/** Every port, grouped by who can reach it, widest first; empty groups left out. */
+export const EXPOSURE_ORDER: Exposure[] = ["all", "lan", "tailnet", "virtual", "local"];
+export const GROUP_TITLE: Record<Exposure, string> = {
+  all: "Open to every network", lan: "Open to the home network", tailnet: "Only on your tailnet",
+  virtual: "Only on virtual networks (WSL, Docker)", local: "Only this machine",
+};
+export function portGroups(rows: PortRow[]): { exposure: Exposure; title: string; rows: PortRow[] }[] {
+  return EXPOSURE_ORDER.map((e) => ({ exposure: e, title: GROUP_TITLE[e], rows: rows.filter((r) => r.exposure === e) }))
+    .filter((g) => g.rows.length > 0);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  type Finding, type Findings, evidenceLine, firewallLine, firstFindings, hostsLine, machineName, status, summary,
+  type Finding, type Findings, type PortRow, evidenceLine, portGroups, firewallLine, firstFindings, hostsLine, machineName, status, summary,
 } from "./securityData";
 
 const f = (severity: Finding["severity"], port: number, machine = "pc"): Finding => ({
@@ -56,5 +56,14 @@ describe("lines", () => {
     expect(firewallLine({ enabled: true, profiles: { domain: true, private: true, public: true } })).toBe("firewall on (all profiles)");
     expect(firewallLine({ enabled: false, profiles: { ufw: false } })).toBe("firewall off (ufw)");
     expect(firewallLine({})).toBe("firewall unknown");
+  });
+});
+
+describe("portGroups", () => {
+  it("lists every port, grouped widest first, no empty groups", () => {
+    const r = (port: number, exposure: PortRow["exposure"]): PortRow => ({ port, proto: "tcp", exposure, program: "", name: "" });
+    const g = portGroups([r(3389, "all"), r(11434, "local"), r(443, "tailnet"), r(445, "all"), r(8384, "local")]);
+    expect(g.map((x) => [x.title, x.rows.length])).toEqual([
+      ["Open to every network", 2], ["Only on your tailnet", 1], ["Only this machine", 2]]);
   });
 });
