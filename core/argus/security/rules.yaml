@@ -1,0 +1,102 @@
+# Argus Sentry's rules for listening ports. The first rule that matches a port wins; a port only on this machine
+# (127.0.0.1, ::1) never becomes a finding. Fields:
+#   match: ports (numbers or "a-b"), proto (tcp/udp), program (part of the program's name), exposure (all, lan,
+#          tailnet, virtual)
+#   severity: critical, high, medium, low, info
+#   title / why / fix: shown in Helios; {where} becomes "every network", "the home network" or "your tailnet".
+rules:
+  - id: remote-desktop
+    match: {ports: [3389], proto: tcp, exposure: [all, lan]}
+    severity: high
+    title: Remote Desktop is open to {where}
+    why: Anyone who can reach this port can try passwords on your Windows account. It is the most attacked port on
+      Windows machines.
+    fix: Allow it only on the home network or Tailscale, or turn Remote Desktop off when you don't use it.
+  - id: file-sharing
+    match: {ports: [445, 139], proto: tcp, exposure: [all, lan]}
+    severity: high
+    title: Windows file sharing is open to {where}
+    why: File sharing (SMB) has had many serious flaws (WannaCry spread this way). Open on a public Wi-Fi, anyone
+      there can reach it.
+    fix: Block it on public networks; keep it on the home network only if you share folders.
+  - id: telnet-ftp
+    match: {ports: [21, 23], proto: tcp, exposure: [all, lan, tailnet]}
+    severity: high
+    title: An old unencrypted service (FTP or Telnet) is open to {where}
+    why: Passwords travel in plain text.
+    fix: Turn it off, or use SSH/SFTP instead.
+  - id: databases
+    match: {ports: [3306, 5432, 6379, 27017, 9200, 11211], proto: tcp, exposure: [all, lan]}
+    severity: high
+    title: A database is open to {where}
+    why: Databases are meant to be reached by their own apps on the same machine, not from the network.
+    fix: Bind it to 127.0.0.1, or limit it to Tailscale.
+  - id: vnc
+    match: {ports: ["5900-5910"], proto: tcp, exposure: [all, lan]}
+    severity: high
+    title: Screen sharing (VNC) is open to {where}
+    why: VNC passwords are short and often attacked.
+    fix: Use it only over Tailscale.
+  - id: ssh
+    match: {ports: [22], proto: tcp, exposure: [all, lan]}
+    severity: medium
+    title: SSH is open to {where}
+    why: SSH is safe with keys only, but open to the whole network it gets password attempts. Over Tailscale is
+      enough for you to reach this machine.
+    fix: Allow SSH only on Tailscale (and turn off password logins).
+  - id: argus-apps
+    match: {ports: [8081, 8282], proto: tcp, exposure: [all, lan]}
+    severity: medium
+    title: A home-lab app (Life Hub or Tracker) is open to {where}
+    why: It is meant to be reached through Tailscale; on the home network any device (a guest's phone, a smart TV)
+      can reach it, protected only by its own key.
+    fix: Bind it to 127.0.0.1 and Tailscale, or block it on the home network.
+  - id: argus-send
+    match: {ports: [8610, 8611], proto: tcp, exposure: [all, lan]}
+    severity: info
+    title: Argus Send listens on {where}
+    why: Intended, for sending files between your devices at home. Each transfer is checked with your devices' keys.
+    fix: Nothing to do; Send can be limited to Tailscale in its settings if you only send over Tailscale.
+  - id: mouse-without-borders
+    match: {ports: [15100, 15101], proto: tcp, exposure: [all, lan]}
+    severity: low
+    title: Mouse Without Borders is open to {where}
+    why: It shares your keyboard and mouse with paired PCs, protected by its security key.
+    fix: Turn it off when you don't use it, or block it on public networks.
+  - id: syncthing
+    match: {ports: [22000], exposure: [all, lan]}
+    severity: info
+    title: Syncthing listens on {where}
+    why: Intended, for keeping your notes vault in step between your devices. Only devices you added can sync.
+    fix: Nothing to do.
+  - id: windows-system
+    match: {ports: [135, 5040, 5357, 7680, "49664-49690"], proto: tcp, exposure: [all, lan]}
+    severity: info
+    title: Windows system service on port {port}
+    why: Normal for Windows (remote procedure calls, delivery optimisation). The Windows firewall decides who can
+      reach them.
+    fix: Nothing to do while the firewall is on.
+  - id: discovery-udp
+    match: {ports: [53, 123, 500, 1900, 3702, 4500, 5050, 5353, 5355, 21027, 41641], proto: udp}
+    severity: info
+    title: Local discovery or system traffic on UDP {port}
+    why: Normal for finding devices (mDNS, SSDP), time, VPNs, Syncthing and Tailscale.
+    fix: Nothing to do.
+  - id: tailnet-only
+    match: {exposure: [tailnet]}
+    severity: info
+    title: "{program} listens on your tailnet (port {port})"
+    why: Only your own Tailscale devices can reach it.
+    fix: Nothing to do.
+  - id: unknown-tcp
+    match: {proto: tcp, exposure: [all, lan]}
+    severity: low
+    title: "{program} is listening on {where} (port {port})"
+    why: An app accepts connections from other devices. Fine if you know it; worth a look if you don't.
+    fix: If you don't need it reachable from other devices, block the port on public networks.
+  - id: unknown-udp
+    match: {proto: udp, exposure: [all, lan]}
+    severity: info
+    title: "{program} uses UDP port {port} on {where}"
+    why: Usually discovery or streaming traffic.
+    fix: Nothing to do unless you don't know the program.

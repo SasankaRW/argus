@@ -88,6 +88,7 @@ from .routes import (
     plugins,
     public,
     schedules,
+    security,
     send,
     settings,
     shares,
@@ -233,6 +234,6 @@ def create_app(argus: Argus) -> FastAPI:
     for area in (activities, tools_routes, island, phone, guidance, models, ari, ari_timeline, ari_memory, voice,
                  plugins,
                  shares, ops, events, workers, settings, approvals, schedules, controls, send, tokens_routes,
-                 deploy):
+                 deploy, security):
         app.include_router(area.build_router(deps))
     return app

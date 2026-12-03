@@ -1,0 +1,27 @@
+[Unit]
+Description=Argus Sentry (sees ports, connections and the firewall; no network port of its own)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# root for reading every process's sockets and the firewall; the bounding set keeps only what that needs
+User=root
+Group=argus
+ExecStart=/usr/local/bin/argus-sentry serve
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+RuntimeDirectory=argus-sentry
+RuntimeDirectoryMode=0750
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+SystemCallArchitectures=native
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target

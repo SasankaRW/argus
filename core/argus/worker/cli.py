@@ -109,6 +109,9 @@ def main(argv: list[str] | None = None) -> int:
             worker.run_once(wait=0)
         else:
             register_patiently(worker)  # at boot Argus's name (Tailscale) takes a minute or two to resolve
+            from .sentry_relay import start as start_sentry_relay
+
+            start_sentry_relay(worker.client.post, args.id)  # this machine's argus-sentry report, every minute
             if not args.no_fast_lane:  # Ari and Ask Argus never wait behind a long job
                 worker.register()
                 lane = fast_lane(worker)
