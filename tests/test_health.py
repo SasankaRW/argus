@@ -24,7 +24,7 @@ def fake(routes):
 
 
 GOOD = {
-    "/api/tags": (200, {"models": [{"name": "qwen3:latest"}]}),
+    "/api/tags": (200, {"models": [{"name": "qwen3:latest"}, {"name": "nomic-embed-text:latest"}]}),
     "/api/ps": (200, {"models": [{"name": "qwen3:latest", "size": 100, "size_vram": 100}]}),
     "8888/search": (200, {"results": [{"title": "x"}]}),
     "8611/health": (200, {"ok": True, "model": "turbo", "device": "cuda", "loaded": True}),
@@ -94,3 +94,12 @@ def test_tool_picking_keeps_numbers_for_the_trend():
     tools = [{"name": n, "does": n} for n in ("phone_timer", "weather", "lab_status", "backup_status", "web_search")]
     c = health.routing(cfg(), tools, lambda task: {})
     assert set(c["data"]) == {"right", "total", "p50", "direct"} and c["data"]["total"] >= 4
+
+
+def test_no_embedding_model_is_a_warning_with_the_pull_command():
+    """Without it Ari still works, but picks tools and searches notes by words only (seen on the PC, Dec 2026)."""
+    r = health.ollama(cfg(), fake({"/api/tags": (200, {"models": [{"name": "qwen3:latest"}]}),
+                                   "/api/ps": (200, {"models": []})}))
+    c = next(c for c in r if c["name"] == "search by meaning")
+    assert c["level"] == "warn" and c["fix"].startswith("ollama pull nomic-embed-text")
+    assert not any(c["name"] == "search by meaning" for c in health.ollama(cfg(), fake(GOOD)))

@@ -49,6 +49,9 @@ def row(name: str, level: str, detail: str, fix: str = "") -> Check:
     return {"name": name, "level": level, "detail": detail, "fix": fix}
 
 
+EMBED_MODEL = "nomic-embed-text"  # the local embedding model (worker Context.embed, the knowledge plugin)
+
+
 def ollama(cfg: Config, get: Callable = fetch) -> list[Check]:
     url = cfg.ollama.url.rstrip("/")
     try:
@@ -64,6 +67,10 @@ def ollama(cfg: Config, get: Callable = fetch) -> list[Check]:
             name = t.model.lower()
             if name not in have and f"{name}:latest" not in have:
                 out.append(row(f"model {tier}", "bad", f"{t.model} isn't pulled", f"ollama pull {t.model}"))
+    embed = EMBED_MODEL.lower()
+    if embed not in have and f"{embed}:latest" not in have:  # Ari picks tools and searches notes by meaning with it
+        out.append(row("search by meaning", "warn", f"{EMBED_MODEL} isn't pulled: Ari picks tools and searches your "
+                       "notes by shared words only", f"ollama pull {EMBED_MODEL} (0.3 GB)"))
     try:
         code, ps = get(url + "/api/ps")
         running = {m.get("name", "").lower(): m for m in (ps.get("models") or [])} if code == 200 else {}

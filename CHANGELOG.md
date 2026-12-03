@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Health check:** warns when the embedding model (`nomic-embed-text`) isn't pulled. Without it, Ari picks tools and searches your notes by words only.
+
 - **Ari's memory:** Ari no longer keeps its own words as facts about you ("I can help you with..."), and a fuller wording of a fact replaces the older one instead of adding a near copy. Helios's memory list marks old ones that look wrong (`doubt`); nothing is deleted on its own.
 
 - **Ari ignores the TV:** a follow-up heard without "Hey Ari" is checked first (what Ari just said, what was heard, how sure the recogniser was). A video, a broadcast, a call or someone else in the room gets no answer and leaves no trace in the chat; talking to Ari is answered as before. `ari_eval --for-me` scores it.
