@@ -161,3 +161,23 @@ def test_an_older_life_hub_without_links_still_works():
     assert out["watching_new"] == ["Dune book"] and ctx.posted[0]["source"] == "watch:jeyabookcentre.com"
     assert ad.watch_name({"name": "x" * 80, "main": False, "url": "https://sarasavi.lk/a"}).endswith(" · sarasavi.lk")
     assert len(ad.watch_name({"name": "x" * 80, "main": False, "url": "https://sarasavi.lk/a"})) <= 60
+
+
+def test_a_second_page_of_the_same_shop_reports_its_numbered_name():
+    links = [{"uid": "u2", "name": "Chair", "url": "https://delmege.lk/grey", "main": False, "shop": "delmege.lk"},
+             {"uid": "u2", "name": "Chair", "url": "https://delmege.lk/mesh", "main": False, "shop": "delmege.lk"}]
+    watches = {"https://delmege.lk/grey": {"name": "Wishlist: Chair · delmege.lk", "url": "https://delmege.lk/grey",
+                                           "kind": "price", "price": "LKR 38,200", "stock": "out"}}
+
+    class Numbering(FakeLifeHubCtx):
+        def tool(self, name, inp):
+            if name == "watch_page" and any(w["name"] == inp["name"] for w in self.watches.values()):
+                inp = {**inp, "name": inp["name"] + " 2"}  # what Watchers does now
+            return super().tool(name, inp)
+
+    ctx = Numbering(links, watches)
+    out = ad.prices(ctx)
+    assert out["watching_new"] == ["Chair · delmege.lk 2"]
+    assert {w["name"] for w in ctx.watches.values()} == {"Wishlist: Chair · delmege.lk",
+                                                         "Wishlist: Chair · delmege.lk 2"}
+    assert [p["url"] for p in ctx.posted] == ["https://delmege.lk/grey", "https://delmege.lk/mesh"]

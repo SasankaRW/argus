@@ -255,3 +255,49 @@ def test_a_wishlist_alert_updates_life_hub_at_once(monkeypatch):
     other = Ctx({"RTX": {**w, "name": "RTX"}})
     wt.check.__wrapped__(other) if hasattr(wt.check, "__wrapped__") else wt.check(other)
     assert other.notes and other.tools == []  # not a wishlist watch: Life Hub isn't asked
+
+
+def test_a_check_by_hand_updates_life_hub_even_when_nothing_changed(monkeypatch):
+    """"Check my watches now" with the same prices still gives Life Hub every price (its "checked" times)."""
+    class Store(dict):
+        def set(self, k, v):
+            self[k] = v
+
+    class Ctx:
+        dry_run = False
+
+        def __init__(self, watches):
+            self.store, self.tools, self.notes = Store(watches=watches), [], []
+
+        def step(self, _name, fn, *a):
+            return fn(*a)
+
+        def notify(self, *a, **k):
+            self.notes.append(a)
+
+        def tool(self, name, args=None):
+            self.tools.append((name, args))
+            return {"job_id": "j"}
+
+    same = {"found": True, "stock": "in", "price": 34990.0, "cur": "LKR", "text": "", "hash": "h"}
+    monkeypatch.setattr(wt, "fetch", lambda ctx, url: "page")
+    monkeypatch.setattr(wt, "read", lambda markup, w: dict(same))
+    w = {"name": "Wishlist: Chair · chair.lk", "url": "https://chair.lk/c", "kind": "price", "last": dict(same)}
+    ctx = Ctx({w["name"]: dict(w)})
+    r = wt.check.__wrapped__(ctx) if hasattr(wt.check, "__wrapped__") else wt.check(ctx)
+    assert r["told"] == [] and ctx.notes == []  # the phone isn't told: nothing changed
+    assert ctx.tools == [("run_button", {"id": "run:advisor:prices"})]  # but Life Hub is updated
+
+
+def test_two_pages_of_one_shop_get_their_own_watches():
+    """Two links from delmegeinterior.com on one wishlist item used to share a name, so each replaced the other."""
+    a, b = "https://delmege.lk/grey-chair", "https://delmege.lk/mesh-chair"
+    all_ = {"Wishlist: Chair · delmege.lk": {"url": a}}
+    assert wt.free_name(all_, "Wishlist: Chair · delmege.lk", a) == "Wishlist: Chair · delmege.lk"  # same page
+    assert wt.free_name(all_, "Wishlist: Chair · delmege.lk", b) == "Wishlist: Chair · delmege.lk 2"
+    all_["Wishlist: Chair · delmege.lk 2"] = {"url": b}
+    assert wt.free_name(all_, "Wishlist: Chair · delmege.lk", b) == "Wishlist: Chair · delmege.lk 2"  # stays
+    assert wt.free_name(all_, "Wishlist: Chair · delmege.lk", "https://delmege.lk/third") == \
+        "Wishlist: Chair · delmege.lk 3"
+    long = "x" * 60
+    assert len(wt.free_name({long: {"url": a}}, long, b)) == 60
