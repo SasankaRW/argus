@@ -295,6 +295,19 @@ def name_for(url: str, part: str) -> str:
     return f"{part} on {host}" if part else host
 
 
+def free_name(all_: dict[str, dict[str, Any]], name: str, url: str) -> str:
+    """Watches are kept by name: a name another page already uses gets a number ("Chair · x.lk 2"), so two pages of
+    one shop don't replace each other. The same page again keeps its name (watching it again updates it)."""
+    if name not in all_ or all_[name].get("url") == url:
+        return name
+    for n in range(2, 100):
+        tail = f" {n}"
+        candidate = name[:60 - len(tail)] + tail
+        if candidate not in all_ or all_[candidate].get("url") == url:
+            return candidate
+    raise PermanentError("too many watches with that name; give this one another name")
+
+
 @workflow(PLUGIN, "add")
 def add(ctx: Context):
     url = str(ctx.input.get("url") or "").strip()
@@ -333,6 +346,7 @@ def add(ctx: Context):
 
     def keep():
         all_ = watches(ctx)
+        w["name"] = free_name(all_, w["name"], url)
         if len(all_) >= int(ctx.config.get("max_watches", 25)) and w["name"] not in all_:
             raise PermanentError("that's as many watches as I keep; stop one first")
         all_[w["name"]] = {**w, "last": now, "checked_at": time.time(), "changed_at": None, "added_at": time.time()}
@@ -404,7 +418,9 @@ def remove(ctx: Context):
 def check(ctx: Context):
     todo = sorted(watches(ctx))
     told, problems = [], []
-    wishlist = False  # a Life Hub wishlist watch changed
+    # Any Life Hub wishlist page checked: Life Hub gets every price now (advisor.prices), changed or not, so a
+    # check by hand shows "checked just now" there too, not only after the advisor's next 6-hourly run
+    wishlist = any(name.startswith("Wishlist: ") for name in todo)
     for name in todo:
         def one(name=name):
             w = watches(ctx).get(name)
@@ -437,11 +453,9 @@ def check(ctx: Context):
         r = ctx.step(f"check {name}", one)
         if r and r["told"]:
             told.append(r["told"])
-            if name.startswith("Wishlist: "):
-                wishlist = True
         if r and r["problem"]:
             problems.append(f"{name}: {r['problem']}")
-    if wishlist and not ctx.dry_run:  # Life Hub hears now (its banner), not at the advisor's next 6-hourly run
+    if wishlist and not ctx.dry_run:
         try:
             ctx.step("life hub", lambda: ctx.tool("run_button", {"id": "run:advisor:prices"}))
         except ToolFailed:  # no advisor plugin: the phone was still told

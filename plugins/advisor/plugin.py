@@ -307,9 +307,11 @@ def prices(ctx: Context):
         if link["url"] in watched or link["url"] in skip:
             continue
         try:
-            ctx.step(f"watch {n}", lambda link=link: ctx.tool(
+            got = ctx.step(f"watch {n}", lambda link=link: ctx.tool(
                 "watch_page", {"url": link["url"], "kind": "price", "name": watch_name(link)}))
-            added.append(watch_name(link).removeprefix(WATCH_PREFIX))
+            # Watchers numbers a name another page of the same shop already has ("Chair · x.lk 2")
+            name = (got or {}).get("watching") if isinstance(got, dict) else None
+            added.append(str(name or watch_name(link)).removeprefix(WATCH_PREFIX))
         except ToolFailed as e:  # no price on that page: not every run, but again tomorrow
             skip[link["url"]] = now
             failed.append(f"{link['name']} ({link['shop']}): {str(e)[:120]}")
