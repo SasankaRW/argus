@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from argus.ari.ari_popup import (
+    MAX_H,
     AriState,
     Spring,
     W,
@@ -43,7 +44,7 @@ def test_the_island_helpers():
     assert not st.apply([{"kind": "step.running", "job_id": "other", "step": "tool 1: x", "data": {}}], 2.0)
     st.apply([{"kind": "ari.state", "job_id": "j1", "data": {"phase": "done", "text": "Done."}}], 3.0)
     assert not st.fold_due(4.0) and st.fold_due(10.0)
-    assert target_size("idle", "", False, 0) == (46, 5) and target_size("details", "", False, 999)[1] == 380
+    assert target_size("idle", "", False, 0) == (46, 5) and target_size("details", "", False, 999)[1] == MAX_H == 470
     assert next_schedule([{"enabled": True, "next_run_at": 9}, {"enabled": True, "next_run_at": 5},
                           {"enabled": False, "next_run_at": 1}])["next_run_at"] == 5
     assert open_target("http://x:8600", "show:inbox") == "http://x:8600/helios/#inbox"
