@@ -7,7 +7,7 @@ description: 'Lets Ari use your Tracker (G:\Projects\tracker): what needs you, l
 runs_on: any
 
 triggers:
-  - schedule: {workflow: check, cron: "12 5-19 * * *"}   # hourly in the day: overdue issues reach you (once each); the morning brief reads its focus list
+  - schedule: {workflow: check, cron: "12 5-19 * * *"}   # hourly; overdue issues reach you (once each) from 09:00; the morning brief reads its focus list
 
 workflows: [summary, issues, show, projects, add, move, edit, comment, timer, check]
 

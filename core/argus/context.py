@@ -472,18 +472,19 @@ class Argus:
         self.outbox.poke()
         return out
 
-    async def spoken_brief(self) -> str:
-        """The brief as Ari says it ("good morning")."""
+    async def spoken_brief(self, amounts: bool = False) -> str:
+        """The brief as Ari says it ("good morning"). Without `amounts` by default: that answer is kept as a chat
+        turn, and Cashly's money must never reach Claude with a later turn's history."""
         inputs = await self._brief_inputs()
         now = time.time()
         parts = await self.store.read(lambda c: brief_parts(c, now, **inputs))
-        return say_brief(parts, now, self.cfg.ari.call_me.strip())
+        return say_brief(parts, now, self.cfg.ari.call_me.strip(), amounts)
 
     async def greet(self, speak: bool, source: str = "island") -> dict:
         """The island greeted you (the first sit-down of the day; it shows the card): kept as a `brief.greeted`
         event, so the phone's fallback note isn't sent and watcher alerts count from here. With `speak` (greet_on_login
         on, not in a call or a game) the PC's listener says the brief aloud; "Ari, skip" stops it."""
-        said = await self.spoken_brief() if speak else ""
+        said = await self.spoken_brief(amounts=True) if speak else ""  # said aloud only, not kept as a chat turn
         listening = time.time() - self.listener_seen() < 75
 
         def fn(conn):

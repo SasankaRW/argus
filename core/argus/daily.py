@@ -311,8 +311,8 @@ def when_due(days: int) -> str:
     return "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
 
 
-def bill_words(b: dict[str, Any]) -> str:
-    amt = money(b.get("amount"), b.get("currency") or "")
+def bill_words(b: dict[str, Any], amounts: bool = True) -> str:
+    amt = money(b.get("amount"), b.get("currency") or "") if amounts else ""
     return f"{b['name']}{(' ' + amt) if amt else ''} {when_due(int(b['days']))}"
 
 
@@ -399,10 +399,11 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{_num(n)} {one if n == 1 else many}"
 
 
-def say_brief(p: dict[str, Any], now: float, call_me: str = "") -> str:
+def say_brief(p: dict[str, Any], now: float, call_me: str = "", amounts: bool = True) -> str:
     """The brief as Ari says it (on "good morning", and when the island greets you at the first sit-down of the
     day): short sentences, about 20 seconds. The weather, then only what needs you (one or two named, a count for
-    the rest), then today's plan. Facts and wording are from code; money is said, never acted on."""
+    the rest), then today's plan. Facts and wording are from code; money is said, never acted on. `amounts` off
+    (the "good morning" chat turn, which a later turn may send to Claude): bills by name and day only."""
     d = datetime.fromtimestamp(now)
     hello = "Good morning" if d.hour < 12 else "Good afternoon" if d.hour < 18 else "Good evening"
     out = [f"{hello}{', ' + call_me if call_me else ''}. It's {clock(d.hour, d.minute)}."]
@@ -423,7 +424,7 @@ def say_brief(p: dict[str, Any], now: float, call_me: str = "") -> str:
     bills = p.get("bills") or []
     if bills:
         out.append(("Bill due: " if len(bills) == 1 else "Bills due: ")
-                   + _more([bill_words(b) for b in bills], 2) + ".")
+                   + _more([bill_words(b, amounts) for b in bills], 2) + ".")
     alerts = p.get("alerts") or []
     if alerts:
         out.append(("A watcher went off: " if len(alerts) == 1 else "Watchers went off: ") + _more(alerts, 2) + ".")

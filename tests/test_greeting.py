@@ -195,3 +195,20 @@ def test_ari_skip_stops_a_spoken_greeting_and_closes_its_card(tmp_path):
         assert r["reply"] == "Okay."
         kinds = [e["kind"] for e in cl.get("/events?kinds=brief.,ari.say,ari.stop")["events"]]
         assert kinds == ["brief.greeted", "ari.say", "ari.stop", "brief.skip"]
+
+
+def test_tracker_pings_overdue_issues_only_from_nine():
+    import importlib.util
+
+    root = Path(__file__).resolve().parent.parent
+    spec = importlib.util.spec_from_file_location("t_tracker", root / "plugins" / "tracker" / "plugin.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert not mod.pings_now(5) and not mod.pings_now(8)  # the early runs fill the brief, no phone pings
+    assert mod.pings_now(9) and mod.pings_now(19)
+
+
+def test_the_good_morning_chat_turn_leaves_bill_amounts_out():
+    at8 = datetime(2026, 9, 30, 8, 5).timestamp()
+    said = say_brief(full(), at8, amounts=False)
+    assert "Bills due: Rent tomorrow; Netflix in 3 days, and one more." in said and "LKR" not in said
