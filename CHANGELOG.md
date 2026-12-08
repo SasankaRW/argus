@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari greets you at the first sit-down of the day:** the island shows the brief (any time from 05:00 to 22:00, not just mornings) and Ari says it aloud, or only the card in a call or a game. It now also has lab warnings, bills due in the next 3 days (amount said, nothing paid), watcher alerts since the last greeting and overdue Tracker issues, then "Today": your diary and Tracker's issues due today or in focus. "Ari, skip" stops it and closes the card. If you're not at the PC by 09:00 the phone gets a short note instead (`brief.greet_on_login`, `brief.fallback_time`).
+
 - **Wishlist prices:** "Check my watches now" updates Life Hub's prices and checked times even when nothing changed, and two pages of the same shop on one wishlist item each get their own watch instead of replacing each other.
 
 - **Models in Helios:** add a model (already in Ollama, downloaded by name on the PC with progress, or Claude) and choose which models each kind of work uses, in order (Ari's chat, tools and vision, each plugin, everything else). Private work and pictures stay on your machines.

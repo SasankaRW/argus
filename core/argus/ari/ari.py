@@ -517,6 +517,12 @@ BRIEF = re.compile(r"^\s*(?:(?:good\s+)?morning(?:[,\s]+ari)?|brief\s+me"
                    r"|what'?s\s+(?:on\s+)?(?:my|the)\s+day(?:\s+look\s+like)?"
                    r"|how'?s\s+my\s+day(?:\s+looking)?)\s*[.!?]*\s*$", re.I)
 
+# "Ari, skip" while (or just after) the island's greeting is said: stop it and close the card. Only right after a
+# spoken brief, so "skip" stays free for the media keys at other times.
+SKIP = re.compile(r"^\s*(?:(?:hey\s+)?ari[,\s]+)?skip(?:\s+(?:it|that|this|the\s+brief))?(?:[,\s]+ari)?\s*[.!?]*\s*$",
+                  re.I)
+SKIP_S = 120  # a spoken brief this recent can be skipped
+
 # ------------------------------------------------------------------ what you asked Ari to remember
 
 WEATHER = re.compile(r"\b(?:weather|forecast|temperature|umbrella|(?:will|is) it (?:rain|be (?:hot|cold|sunny))|"

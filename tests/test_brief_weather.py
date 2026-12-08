@@ -62,9 +62,8 @@ def test_ari_says_the_weather_your_diary_and_what_needs_you():
                            dead=["notes.add"], dead_n=1,
                            waiting=["Pay the electricity bill", "Rename 3 files"], backup={"ok": False}), at7)
     assert said == ("Good morning. It's 7:05 am. Kandy: 21 to 30°, thunderstorms. Rain likely 2–5 pm (80%), dry "
-                    "morning. From your diary: 3:30 pm Dentist; Call Kasun. Two things wait for you, starting "
-                    "with Pay the electricity bill. Last night's backup failed. One thing failed overnight: "
-                    "notes.add.")
+                    "morning. Two things wait for you, starting with Pay the electricity bill. Last night's backup "
+                    "failed. One thing failed overnight: notes.add. From your diary: 3:30 pm Dentist; Call Kasun.")
     assert "job" not in said and "ran" not in said  # no statistics
     assert say_brief(parts(dead=["x.y"], dead_n=2), at7).endswith("Two things failed overnight: x.y.")
     assert say_brief(parts(), datetime(2026, 10, 1, 19, 0).timestamp()).startswith("Good evening.")

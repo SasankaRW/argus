@@ -62,7 +62,13 @@ class Fake:
                     return self.send(200, {"name": body["text"], "status": "to_buy", "list": body["list"]})
                 if p == "/api/money":
                     return self.send(200, {"connected": True, "home_currency": "LKR", "spare": 41000,
-                                           "spare_horizon_days": 12, "month": {"expense": 88000, "budget": 120000}})
+                                           "spare_horizon_days": 12, "month": {"expense": 88000, "budget": 120000},
+                                           "bills": [{"name": "Rent", "amount": 45000, "currency": "LKR",
+                                                      "due": "2026-10-04", "days": 2, "paid_on": None},
+                                                     {"name": "Phone", "amount": 1500, "currency": "LKR",
+                                                      "due": "2026-10-03", "days": 1, "paid_on": "2026-10-01"},
+                                                     {"name": "Car", "amount": 30000, "currency": "LKR",
+                                                      "due": "2026-10-20", "days": 18, "paid_on": None}]})
                 return self.send(404, {"detail": "not found"})
 
             def send(self, code, obj):
@@ -146,4 +152,8 @@ def test_tracker_and_lifehub(tmp_path, monkeypatch):
         assert call("lifehub", "add", text="2x bread @keells")["added"]["name"] == "2x bread @keells"
         m = call("lifehub", "money")
         assert m["safe_to_spend"] == 41000 and m["spent_this_month"] == 88000
+        b = call("lifehub", "bills")  # for the morning brief: unpaid, due within a week
+        assert b["currency"] == "LKR" and [x["name"] for x in b["bills"]] == ["Rent"]
+        c = call("tracker", "check")  # the brief reads its focus list
+        assert [f["key"] for f in c["focus"]] == ["ACME-12"]
 

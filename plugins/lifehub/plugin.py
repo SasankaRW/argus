@@ -94,6 +94,24 @@ def money(ctx: Context):
     return ctx.step("money", go)
 
 
+@workflow(PLUGIN, "bills")
+def bills(ctx: Context):
+    """Bills (subscriptions, loans, rent) due in the next week and not paid yet, from Cashly through Life Hub. Runs at
+    04:30; the morning brief and Ari's greeting read the result (and say the amount, never act on it)."""
+    def go():
+        m = call(ctx, "GET", "/api/money") or {}
+        if not m.get("connected"):
+            return {"connected": False, "bills": []}
+        keep = [{"name": b.get("name"), "kind": b.get("kind"), "amount": b.get("amount"),
+                 "currency": b.get("currency"), "due": b.get("due"), "paid_on": b.get("paid_on")}
+                for b in m.get("bills") or []
+                if isinstance(b, dict) and not b.get("paid_on") and (b.get("days") if b.get("days") is not None
+                                                                      else 99) <= 7]
+        return {"connected": True, "currency": m.get("home_currency"), "bills": keep}
+
+    return ctx.step("bills", go)
+
+
 @workflow(PLUGIN, "advice")
 def advice(ctx: Context):
     """Life Hub's advisor answers common questions from its numbers; for the rest it hands back the totals."""

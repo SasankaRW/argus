@@ -229,6 +229,13 @@ def timer(ctx: Context):
     return ctx.step("timer", go)
 
 
+PING_FROM = 9  # overdue pings start at 09:00; the earlier runs only fill the morning brief's focus list
+
+
+def pings_now(hour: int) -> bool:
+    return hour >= PING_FROM
+
+
 @workflow(PLUGIN, "check")
 def check(ctx: Context):
     """Issues that just became overdue: one phone message each (important, so Ari may also say it at the PC)."""
@@ -239,7 +246,8 @@ def check(ctx: Context):
         overdue = [f for f in s.get("focus") or [] if f.get("due_date") and str(f["due_date"]) < today
                    and f.get("status") != "done"]
         told = ctx.store.get("told") or {}
-        fresh = [f for f in overdue if f["key"] not in told]
+        quiet = not pings_now(int(time.strftime("%H")))  # an early run: for the morning brief, no pings
+        fresh = [] if quiet else [f for f in overdue if f["key"] not in told]
         for f in fresh:
             told[f["key"]] = today
         if fresh and not ctx.dry_run:
@@ -247,7 +255,10 @@ def check(ctx: Context):
             ctx.notify("Overdue in Tracker" if len(fresh) == 1 else f"{len(fresh)} issues overdue in Tracker",
                        names + ("…" if len(fresh) > 3 else ""), priority="high", tags=["alarm_clock"])
         keep = {f["key"] for f in overdue}
-        ctx.store.set("told", {k: v for k, v in told.items() if k in keep})  # done ones can be told again later
-        return {"overdue": [f["key"] for f in overdue], "told_now": [f["key"] for f in fresh]}
+        if not quiet:
+            ctx.store.set("told", {k: v for k, v in told.items() if k in keep})  # done ones can be told again later
+        return {"overdue": [f["key"] for f in overdue], "told_now": [f["key"] for f in fresh],
+                "focus": [{"key": f.get("key"), "title": f.get("title"), "status": f.get("status"),
+                           "due": f.get("due_date")} for f in (s.get("focus") or [])[:10]]}  # for the morning brief
 
     return ctx.step("check", go)

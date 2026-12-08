@@ -81,7 +81,8 @@ IDLE = (46, 5)        # the floating pill, at rest
 HOVER = (126, 22)     # joined to the edge: the pill Ari's mark sits in
 DETAILS_W = 336
 MAX_W = 430
-MAX_H = 380
+MAX_H = 470  # the tallest the island opens (the daily greeting card; other pages are shorter)
+STRIP_H = 62  # the rain bars on the brief card, with their hour labels
 W, H = MAX_W + 2 * 30 + 2 * MARGIN, MAX_H + MARGIN  # the window (room for the widest shoulders)
 
 FOLLOW_S = 10.0  # how long Ari listens for a follow-up after answering (ari.talk_idle_s)
@@ -635,6 +636,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
     p.add_argument("--keys", action="store_true", help=argparse.SUPPRESS)  # with --preview: print the keys drawn
     p.add_argument("--brief", choices=("normal", "quiet", "trouble", "row"),
                    help=argparse.SUPPRESS)  # with --preview: the morning brief card (row: the Ari page's row)
+    p.add_argument("--at", help=argparse.SUPPRESS)  # with --preview: a clock time (HH:MM) today, e.g. 14:30
     p.add_argument("--ask", action="store_true", help=argparse.SUPPRESS)  # the type-to-Ari box
     p.add_argument("--question", action="store_true", help=argparse.SUPPRESS)  # Ari's question box
     args = p.parse_args(argv)
@@ -681,6 +683,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
         hotkey = Signal(str)
         keys = Signal(dict)
         brief = Signal(object, bool)  # GET /brief/today, and whether the sit-down check asked for it
+        skip = Signal()  # "Ari, skip" (event brief.skip): close the greeting's card
 
     bus = Bus()
 
@@ -862,12 +865,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             bus.flash.connect(self.on_flash)
             bus.live.connect(self.on_live)
             self.card = False  # the morning brief card is on show (inside the opened island)
+            self.welcome = False  # it opened by itself at the first sit-down of the day
             self.brief: dict | None = None  # GET /brief/today
             self.brief_row: bool | None = None  # --preview: force the "Morning brief" row on or off
             self.shown_day = ib.load_shown()
             self.sit = ib.Sit()
             self.fetching = False
             bus.brief.connect(self.on_brief)
+            bus.skip.connect(lambda: self.close_details() if self.card else None)
             self.sitdown = QTimer(self, interval=int(ib.EVERY_S * 1000))  # runs only 05:00-12:00, until shown
             self.sitdown.timeout.connect(self.sit_check)
             self.card_hide = QTimer(self, singleShot=True, interval=int(ib.HIDE_S * 1000))
@@ -1153,10 +1158,28 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                 self.shown_day = ib.today_key(datetime.now())  # shown once a day, kept across restarts
                 ib.save_shown(self.shown_day)
                 self.arm()
+                self.greet(bool(data.get("greet")))
             self.open_card(data, auto)
+
+        def greet(self, greet_on: bool) -> None:
+            """The first sit-down of the day: tell Argus (no phone fallback today), and have Ari say it aloud
+            unless you're in a call or a game (then the card alone). The card stays open while Ari talks."""
+            def go() -> None:
+                try:
+                    from ..busy import now as busy_now
+
+                    kind = busy_now()[0]
+                except Exception:  # noqa: BLE001  # boundary: the window API or registry; not knowing is not busy
+                    kind = None
+                try:
+                    api.call("POST", "/brief/greet", {"speak": ib.speak_greeting(greet_on, kind)}, timeout=60)
+                except _API_ERRORS:
+                    pass  # an older Argus, or out of reach: the card was the greeting
+            threading.Thread(target=go, daemon=True).start()
 
         def open_card(self, data: dict, auto: bool) -> None:
             self.brief, self.card, self.details = data, True, True
+            self.welcome = auto  # the first sit-down of the day: "Welcome back"
             self.leave.stop()
             self.away.start()
             if auto and not self.hover:  # closes itself unless the pointer comes in (once in, it stays)
@@ -1176,55 +1199,89 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             threading.Thread(target=go, daemon=True).start()
 
         def draw_brief(self, qp: Any, x0: float, x1: float, y: float) -> float:
-            """The card: a greeting and the date, today's weather on the right, the rows (the island's row
-            style), then "Read it to me" and "Done"."""
+            """The card: "Welcome back, Sas" (or the hour's greeting) with the date and time, today's weather on the
+            right, the rain (bars only when it is likely), then two sections: "Needs you" on the tertiary tone and
+            "Today" (your tasks) on a card, each row with its icon; a calm green line when nothing needs you. Then
+            "Read it to me" and "Done"."""
             data = self.brief or {}
             now = datetime.fromtimestamp(self.now())
+            icon, temp, under = ib.weather_line(data.get("weather"))
+            tw = QFontMetrics(F_TITLE).horizontalAdvance(temp) if icon else 0
             qp.setFont(F_TITLE)
             qp.setPen(ink())
-            qp.drawText(QRectF(x0, y, 170, 24), Qt.AlignmentFlag.AlignVCenter, "Good morning")
+            name = str(data.get("name") or "")
+            head = QFontMetrics(F_TITLE).elidedText(ib.title(now, name, self.welcome), Qt.TextElideMode.ElideRight,
+                                                    int(x1 - x0 - tw - 30))
+            qp.drawText(QRectF(x0, y, x1 - x0 - tw - 26, 24), Qt.AlignmentFlag.AlignVCenter, head)
             qp.setFont(F_SMALL)
             qp.setPen(ink(DIM))
-            qp.drawText(QRectF(x0, y + 24, 170, 18), Qt.AlignmentFlag.AlignVCenter, now.strftime("%A %d %B"))
-            icon, temp, under = ib.weather_line(data.get("weather"))
+            uw = QFontMetrics(F_SMALL).horizontalAdvance(under) + 6 if icon else 0
+            qp.drawText(QRectF(x0, y + 24, x1 - x0 - uw, 18), Qt.AlignmentFlag.AlignVCenter,
+                        QFontMetrics(F_SMALL).elidedText(f"{now:%a} {now.day} {now:%b} · "
+                                                         f"{ib._hm(now.strftime('%H:%M'))}",
+                                                         Qt.TextElideMode.ElideRight, int(x1 - x0 - uw)))
             if icon:
                 qp.setFont(F_TITLE)
-                tw = QFontMetrics(F_TITLE).horizontalAdvance(temp)
                 qp.setPen(ink())
                 qp.drawText(QRectF(x1 - tw - 2, y, tw + 2, 24), Qt.AlignmentFlag.AlignVCenter, temp)
                 self.symbol(qp, icon, x1 - tw - 18, y + 12, 22, QColor(ACCENT), filled=True)
                 qp.setFont(F_SMALL)
                 qp.setPen(ink(DIM))
-                qp.drawText(QRectF(x0 + 150, y + 24, x1 - x0 - 150, 18), RIGHT_MID, under)
-            y += 54
-            head, strip = ib.outlook(data)
-            if head:  # when it rains, in words, then the hours as bars
-                qp.setFont(F_TEXT)
-                qp.setPen(ink())
-                box = QRectF(x0, y, x1 - x0, 40)
-                used = qp.boundingRect(box, int(Qt.TextFlag.TextWordWrap), head)
-                qp.drawText(QRectF(x0, y, x1 - x0, used.height()),
-                            int(Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap), head)
-                y += used.height() + 8
-            if strip:
-                y = self.draw_rain_strip(qp, x0, x1, y, strip) + 10
-            for r in ib.card_rows(data, now):
-                if "head" in r:  # a small heading over the rows that follow
-                    qp.setFont(F_SMALL)
-                    qp.setPen(ink(DIM))
-                    qp.drawText(QRectF(x0, y + 4, x1 - x0, 18), Qt.AlignmentFlag.AlignVCenter, r["head"])
-                    y += 24
-                    continue
-                key = r["action"]
-                if key:
-                    rect = QRectF(x0 - 8, y, x1 - x0 + 16, 30)
-                    self.buttons.append((rect, key))
-                    if self.hot == key:
-                        qp.setPen(Qt.PenStyle.NoPen)
-                        qp.setBrush(ink(0.06))
-                        qp.drawRoundedRect(rect, 10, 10)
-                y = self.line(qp, x0, x1, y, r["dot"], r["text"], r["right"], hot=key is not None and self.hot == key)
-            y += 12
+                qp.drawText(QRectF(x1 - uw, y + 24, uw, 18), RIGHT_MID, under)
+            y += 52
+            rain, strip = ib.outlook(data)
+            if rain:  # when it rains, in words; the hours as bars only when rain is likely
+                qp.setFont(F_SMALL)
+                qp.setPen(ink(0.8))
+                qp.drawText(QRectF(x0, y, x1 - x0, 18), Qt.AlignmentFlag.AlignVCenter,
+                            QFontMetrics(F_SMALL).elidedText(rain, Qt.TextElideMode.ElideRight, int(x1 - x0)))
+                y += 24
+            full = ib.card_rows(data, now)
+            sections = len({r["group"] for r in full})
+            need = sum(26 if "head" in r else 30 for r in full) + 20 * sections
+
+            def room_at(top: float) -> int:  # rows that fit between `top` and the buttons
+                return max(3, int((MAX_H - top - 50 - 20 * sections) // 30))
+
+            if strip and ib.show_strip(strip) and y + STRIP_H + need + 50 <= MAX_H:  # tasks before the bars
+                y = self.draw_rain_strip(qp, x0, x1, y, strip) + 6
+            rows = ib.card_rows(data, now, room_at(y))
+            i = 0
+            while i < len(rows):  # one section at a time: its tone behind, then its rows
+                group = rows[i]["group"]
+                j = i
+                while j < len(rows) and rows[j]["group"] == group:
+                    j += 1
+                part = rows[i:j]
+                h = sum(26 if "head" in r else 30 for r in part) + 12
+                bg = {"needs": ib.NEEDS_BG, "today": ib.TODAY_BG, "calm": ib.CALM_BG}[group]
+                qp.setPen(Qt.PenStyle.NoPen)
+                qp.setBrush(QColor(bg))
+                box = QRectF(x0 - 6, y, x1 - x0 + 12, h)
+                qp.drawRoundedRect(box, 20 if group != "calm" else h / 2, 20 if group != "calm" else h / 2)
+                yy = y + 6
+                for r in part:
+                    if "head" in r:
+                        qp.setFont(F_CHIP)
+                        qp.setPen(QColor(ib.NEEDS_INK) if group == "needs" else ink(DIM))
+                        qp.drawText(QRectF(x0 + 8, yy + 2, x1 - x0 - 16, 22), Qt.AlignmentFlag.AlignVCenter,
+                                    r["head"])
+                        qp.setPen(ink(DIM))
+                        qp.drawText(QRectF(x0 + 8, yy + 2, x1 - x0 - 16, 22), RIGHT_MID, str(r.get("count") or ""))
+                        yy += 26
+                        continue
+                    key = r["action"]
+                    if key:
+                        rect = QRectF(x0 - 2, yy, x1 - x0 + 4, 30)
+                        self.buttons.append((rect, key))
+                        if self.hot == key:  # the M3 state layer
+                            qp.setPen(Qt.PenStyle.NoPen)
+                            qp.setBrush(ink(0.08))
+                            qp.drawRoundedRect(rect, 14, 14)
+                    yy = self.draw_brief_row(qp, x0 + 8, x1 - 8, yy, r, hot=key is not None and self.hot == key)
+                y += h + 8
+                i = j
+            y += 4
             done = QRectF(x1 - 84, y, 84, 38)
             read = QRectF(x0, y, done.x() - 8 - x0, 38)
             for rect, key, fill, fg in ((read, "brief:read", ACCENT, ON_ACCENT), (done, "brief:done", KEY, None)):
@@ -1244,6 +1301,26 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     qp.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Done")
                 self.buttons.append((rect, key))
             return y + 38 + 8
+
+        def draw_brief_row(self, qp: Any, x0: float, x1: float, y: float, r: dict, hot: bool = False) -> float:
+            """One row of the card: its icon in the row's tone, the text, and the time, amount or key (or a
+            chevron) on the right."""
+            cy = y + 15
+            self.symbol(qp, r["icon"], x0 + 8, cy, 18, QColor(r["dot"]), filled=r["group"] == "calm")
+            qp.setFont(F_VALUE)
+            right = r.get("right") or ""
+            if right == "›":
+                rw = 22
+                self.symbol(qp, "chevron_right", x1 - 9, cy, 18, ink(0.8 if hot else 0.5))
+            else:
+                rw = QFontMetrics(F_VALUE).horizontalAdvance(right) + 4
+                qp.setPen(ink(0.85 if hot else DIM))
+                qp.drawText(QRectF(x1 - rw, y, rw, 30), RIGHT_MID, right)
+            qp.setFont(F_TEXT)
+            qp.setPen(QColor(ib.CALM_INK) if r["group"] == "calm" else ink())
+            text = QFontMetrics(F_TEXT).elidedText(r["text"], Qt.TextElideMode.ElideRight, int(x1 - x0 - 30 - rw - 8))
+            qp.drawText(QRectF(x0 + 26, y, x1 - x0 - 26 - rw, 30), Qt.AlignmentFlag.AlignVCenter, text)
+            return y + 30
 
         def draw_rain_strip(self, qp: Any, x0: float, x1: float, y: float, strip: list[tuple[int, int]]) -> float:
             """The chance of rain for each hour, 6 am to 11 pm, as thin bars (the island's tones: accent when it
@@ -2016,7 +2093,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     qp.setPen(Qt.PenStyle.NoPen)
                     qp.setBrush(ink(0.06))
                     qp.drawRoundedRect(r, 10, 10)
-                self.line(qp, x0, x1, y, ACCENT, "Morning brief", "›", hot=self.hot == "brief")
+                self.line(qp, x0, x1, y, ACCENT, "Today's brief", "›", hot=self.hot == "brief")
                 y += 34
             if "last" in on and info.last:
                 lift()
@@ -3041,6 +3118,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
     if args.preview:
         island.ari.phase, island.ari.text = args.phase, args.text
         island.hover = args.hover
+        if args.at:  # e.g. the afternoon greeting
+            h, m = map(int, args.at.split(":"))
+            island.fake_now = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0).timestamp()
         if args.live:  # a frozen moment: the same clock for the text, the lines and the pulse
             island.fake_now = time.time()
             island.acts, island.transfers = live_scenario(args.live, island.fake_now)
@@ -3058,6 +3138,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             island.priv = {"mic": ["Discord"], "camera": ["WindowsCamera"]}
         if args.brief and args.brief != "row":
             island.brief, island.card, island.details = ib.sample(args.brief, datetime.now()), True, True
+            island.welcome = True
         if args.brief == "row":
             island.brief_row = True
         if args.details or args.brief == "row":
@@ -3148,7 +3229,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     except _API_ERRORS:  # an older Argus without game mode
                         pass
                 r = api.call("GET", "/events?kinds=ari.state,ari.listening,ari.game,step.running,ari.ask,activity.,"
-                             f"approval.approved,approval.rejected,approval.expired&after={seq}&limit=200&wait=20",
+                             f"brief.skip,approval.approved,approval.rejected,approval.expired&after={seq}&limit=200&wait=20",
                              timeout=30)
                 evs = r.get("events") or []
                 if evs:
@@ -3160,6 +3241,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                             bus.activity_done.emit(e.get("data") or {})
                         elif e.get("kind") == "ari.ask":
                             bus.ask.emit(e.get("data") or {})
+                        elif e.get("kind") == "brief.skip":  # "Ari, skip": the greeting's card closes too
+                            bus.skip.emit()
                         elif str(e.get("kind")).startswith("approval."):
                             bus.answered.emit(str((e.get("data") or {}).get("approval") or ""))
                     bus.events.emit([e for e in evs if e.get("kind") in ("ari.state", "ari.listening", "ari.game",
