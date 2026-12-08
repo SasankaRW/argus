@@ -203,7 +203,15 @@ def test_tracker_pings_overdue_issues_only_from_nine():
     root = Path(__file__).resolve().parent.parent
     spec = importlib.util.spec_from_file_location("t_tracker", root / "plugins" / "tracker" / "plugin.py")
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    from argus.worker import workflows
+
+    saved = dict(workflows.REGISTRY.items)  # loading the plugin again would register its workflows twice
+    workflows.REGISTRY.items.clear()
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        workflows.REGISTRY.items.clear()
+        workflows.REGISTRY.items.update(saved)
     assert not mod.pings_now(5) and not mod.pings_now(8)  # the early runs fill the brief, no phone pings
     assert mod.pings_now(9) and mod.pings_now(19)
 
