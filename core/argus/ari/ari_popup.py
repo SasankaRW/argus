@@ -635,6 +635,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
     p.add_argument("--keys", action="store_true", help=argparse.SUPPRESS)  # with --preview: print the keys drawn
     p.add_argument("--brief", choices=("normal", "quiet", "trouble", "row"),
                    help=argparse.SUPPRESS)  # with --preview: the morning brief card (row: the Ari page's row)
+    p.add_argument("--at", help=argparse.SUPPRESS)  # with --preview: a clock time (HH:MM) today, e.g. 14:30
     p.add_argument("--ask", action="store_true", help=argparse.SUPPRESS)  # the type-to-Ari box
     p.add_argument("--question", action="store_true", help=argparse.SUPPRESS)  # Ari's question box
     args = p.parse_args(argv)
@@ -3060,6 +3061,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
     if args.preview:
         island.ari.phase, island.ari.text = args.phase, args.text
         island.hover = args.hover
+        if args.at:  # e.g. the afternoon greeting
+            h, m = map(int, args.at.split(":"))
+            island.fake_now = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0).timestamp()
         if args.live:  # a frozen moment: the same clock for the text, the lines and the pulse
             island.fake_now = time.time()
             island.acts, island.transfers = live_scenario(args.live, island.fake_now)
