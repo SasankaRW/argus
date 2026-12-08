@@ -64,10 +64,10 @@ def test_brief_says_only_what_needs_you(tmp_path):
     assert title == "Good morning - something needs you"
     assert text.splitlines() == [
         "Colombo: 25 to 31°, showers. Rain likely 2–5 pm (80%), dry morning.",
-        "From your diary: 3:30 pm Dentist; Call Kasun.",
         "Waiting for you: 1 (Approve draft).",
         "Backup failed: drive full.",
-        "1 thing failed overnight (screenshot-renamer.name)."]
+        "1 thing failed overnight (screenshot-renamer.name).",
+        "From your diary: 3:30 pm Dentist; Call Kasun."]
     for gone in ("job", "done", "Today:", "PC:", "Docker", "Claude", "OK"):  # no statistics, nothing that is fine
         assert gone not in text, gone
     a.store.close()

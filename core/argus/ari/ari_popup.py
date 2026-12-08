@@ -681,6 +681,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
         hotkey = Signal(str)
         keys = Signal(dict)
         brief = Signal(object, bool)  # GET /brief/today, and whether the sit-down check asked for it
+        skip = Signal()  # "Ari, skip" (event brief.skip): close the greeting's card
 
     bus = Bus()
 
@@ -868,6 +869,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             self.sit = ib.Sit()
             self.fetching = False
             bus.brief.connect(self.on_brief)
+            bus.skip.connect(lambda: self.close_details() if self.card else None)
             self.sitdown = QTimer(self, interval=int(ib.EVERY_S * 1000))  # runs only 05:00-12:00, until shown
             self.sitdown.timeout.connect(self.sit_check)
             self.card_hide = QTimer(self, singleShot=True, interval=int(ib.HIDE_S * 1000))
@@ -1153,7 +1155,24 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                 self.shown_day = ib.today_key(datetime.now())  # shown once a day, kept across restarts
                 ib.save_shown(self.shown_day)
                 self.arm()
+                self.greet(bool(data.get("greet")))
             self.open_card(data, auto)
+
+        def greet(self, greet_on: bool) -> None:
+            """The first sit-down of the day: tell Argus (no phone fallback today), and have Ari say it aloud
+            unless you're in a call or a game (then the card alone). The card stays open while Ari talks."""
+            def go() -> None:
+                try:
+                    from ..busy import now as busy_now
+
+                    kind = busy_now()[0]
+                except Exception:  # noqa: BLE001  # boundary: the window API or registry; not knowing is not busy
+                    kind = None
+                try:
+                    api.call("POST", "/brief/greet", {"speak": ib.speak_greeting(greet_on, kind)}, timeout=60)
+                except _API_ERRORS:
+                    pass  # an older Argus, or out of reach: the card was the greeting
+            threading.Thread(target=go, daemon=True).start()
 
         def open_card(self, data: dict, auto: bool) -> None:
             self.brief, self.card, self.details = data, True, True
@@ -1182,7 +1201,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             now = datetime.fromtimestamp(self.now())
             qp.setFont(F_TITLE)
             qp.setPen(ink())
-            qp.drawText(QRectF(x0, y, 170, 24), Qt.AlignmentFlag.AlignVCenter, "Good morning")
+            qp.drawText(QRectF(x0, y, 170, 24), Qt.AlignmentFlag.AlignVCenter, ib.hello(now))
             qp.setFont(F_SMALL)
             qp.setPen(ink(DIM))
             qp.drawText(QRectF(x0, y + 24, 170, 18), Qt.AlignmentFlag.AlignVCenter, now.strftime("%A %d %B"))
@@ -1208,7 +1227,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                 y += used.height() + 8
             if strip:
                 y = self.draw_rain_strip(qp, x0, x1, y, strip) + 10
-            for r in ib.card_rows(data, now):
+            for r in ib.card_rows(data, now, ib.ROOM if strip or head else ib.ROOM + 2):
                 if "head" in r:  # a small heading over the rows that follow
                     qp.setFont(F_SMALL)
                     qp.setPen(ink(DIM))
@@ -2016,7 +2035,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     qp.setPen(Qt.PenStyle.NoPen)
                     qp.setBrush(ink(0.06))
                     qp.drawRoundedRect(r, 10, 10)
-                self.line(qp, x0, x1, y, ACCENT, "Morning brief", "›", hot=self.hot == "brief")
+                self.line(qp, x0, x1, y, ACCENT, "Today's brief", "›", hot=self.hot == "brief")
                 y += 34
             if "last" in on and info.last:
                 lift()
@@ -3148,7 +3167,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     except _API_ERRORS:  # an older Argus without game mode
                         pass
                 r = api.call("GET", "/events?kinds=ari.state,ari.listening,ari.game,step.running,ari.ask,activity.,"
-                             f"approval.approved,approval.rejected,approval.expired&after={seq}&limit=200&wait=20",
+                             f"brief.skip,approval.approved,approval.rejected,approval.expired&after={seq}&limit=200&wait=20",
                              timeout=30)
                 evs = r.get("events") or []
                 if evs:
@@ -3160,6 +3179,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                             bus.activity_done.emit(e.get("data") or {})
                         elif e.get("kind") == "ari.ask":
                             bus.ask.emit(e.get("data") or {})
+                        elif e.get("kind") == "brief.skip":  # "Ari, skip": the greeting's card closes too
+                            bus.skip.emit()
                         elif str(e.get("kind")).startswith("approval."):
                             bus.answered.emit(str((e.get("data") or {}).get("approval") or ""))
                     bus.events.emit([e for e in evs if e.get("kind") in ("ari.state", "ari.listening", "ari.game",

@@ -23,6 +23,8 @@ from .daily import (
     brief_parts,
     compose_brief,
     compose_summary,
+    fallback_note,
+    greeted_today,
     resume_summary,
     say_brief,
 )
@@ -86,6 +88,7 @@ class Argus:
         self.last_backup: dict | None = None
         self.marker = Marker(cfg.db_path.parent / "argus.running")
         self.brief_sent: str | None = None
+        self.fallback_sent: str | None = None  # the "not at the PC yet" note: looked at today (sent or not needed)
         self.summary_sent: str | None = None
         self.guidance_sent: str | None = None
         self._next_followup = time.time() + 300  # not right at start
@@ -224,6 +227,10 @@ class Argus:
             day = brief_due(self.cfg.brief.at, now, self.brief_sent)
             if day:
                 await self.send_brief(day)
+        if self.cfg.brief.greet_on_login:
+            day = brief_due(self.cfg.brief.fallback_time, now, self.fallback_sent, until_hour=14)
+            if day:
+                await self.send_fallback(day)
         if self.cfg.guidance.enabled:
             day = brief_due(self.cfg.guidance.at, now, self.guidance_sent, until_hour=23)
             if day:
@@ -443,7 +450,7 @@ class Argus:
         now = time.time()
         parts = await self.store.read(lambda c: brief_parts(c, now, **inputs))
         return {"day": datetime.fromtimestamp(now).strftime("%Y-%m-%d"), "at": now, "parts": parts,
-                "weather": weather}
+                "weather": weather, "greet": self.cfg.brief.greet_on_login}
 
     async def _brief_inputs(self) -> dict:
         return {"last_backup": self.last_backup, "weather": await self.weather_line()}
@@ -470,7 +477,43 @@ class Argus:
         inputs = await self._brief_inputs()
         now = time.time()
         parts = await self.store.read(lambda c: brief_parts(c, now, **inputs))
-        return say_brief(parts, now)
+        return say_brief(parts, now, self.cfg.ari.call_me.strip())
+
+    async def greet(self, speak: bool, source: str = "island") -> dict:
+        """The island greeted you (the first sit-down of the day; it shows the card): kept as a `brief.greeted`
+        event, so the phone's fallback note isn't sent and watcher alerts count from here. With `speak` (greet_on_login
+        on, not in a call or a game) the PC's listener says the brief aloud; "Ari, skip" stops it."""
+        said = await self.spoken_brief() if speak else ""
+        listening = time.time() - self.listener_seen() < 75
+
+        def fn(conn):
+            now = time.time()
+            insert_event(conn, now, "brief.greeted", src=source, dst="argus", data={"spoken": bool(said and listening)})
+            if said and listening:
+                insert_event(conn, now, "ari.say", src=source, dst="ari", data={"text": said})
+
+        await self.store.write(fn)
+        return {"greeted": True, "spoken": bool(said and listening), "said": said}
+
+    async def send_fallback(self, day: str) -> dict:
+        """You haven't sat at the PC by brief.fallback_time: a short note to the phone instead (once a day; not when
+        the island has greeted you today, kept in the database so a restart doesn't send it after all)."""
+        inputs = await self._brief_inputs()
+
+        def fn(conn):
+            now = time.time()
+            if greeted_today(conn, now):
+                return {"queued": False, "why": "greeted at the PC"}
+            title, text = fallback_note(brief_parts(conn, now, **inputs))
+            oid = add_message(conn, now, "phone", phone_message(title, text, tags=["sunrise"]),
+                              dedupe_key=f"greet:{day}")
+            return {"title": title, "text": text, "queued": oid is not None}
+
+        out = await self.store.write(fn)
+        self.fallback_sent = day
+        if out.get("queued"):
+            self.outbox.poke()
+        return out
 
     def _backup_due(self, now: float) -> bool:
         """Tonight's slot has passed and the newest backup is older than it."""

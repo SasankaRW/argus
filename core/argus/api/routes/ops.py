@@ -8,9 +8,14 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from ... import complogs, daily, logview
 from ._deps import Deps
+
+
+class GreetIn(BaseModel):
+    speak: bool = False  # say it aloud on the PC (the island leaves it off in a call or a game)
 
 
 def build_router(deps: Deps) -> APIRouter:
@@ -37,6 +42,12 @@ def build_router(deps: Deps) -> APIRouter:
     async def brief_today() -> dict:
         """The morning brief as data (the island's card): the phone brief's parts, today's weather, no re-wording."""
         return await argus.brief_today()
+
+    @router.post("/brief/greet", dependencies=guarded)
+    async def brief_greet(body: GreetIn) -> dict:
+        """The island greeted you at the first sit-down of the day: kept (no phone fallback today); with `speak`, Ari
+        says the brief aloud on the PC."""
+        return await argus.greet(body.speak)
 
     @router.get("/backups", dependencies=guarded)
     async def backups() -> dict:

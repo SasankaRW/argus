@@ -248,6 +248,8 @@ def check(ctx: Context):
                        names + ("…" if len(fresh) > 3 else ""), priority="high", tags=["alarm_clock"])
         keep = {f["key"] for f in overdue}
         ctx.store.set("told", {k: v for k, v in told.items() if k in keep})  # done ones can be told again later
-        return {"overdue": [f["key"] for f in overdue], "told_now": [f["key"] for f in fresh]}
+        return {"overdue": [f["key"] for f in overdue], "told_now": [f["key"] for f in fresh],
+                "focus": [{"key": f.get("key"), "title": f.get("title"), "status": f.get("status"),
+                           "due": f.get("due_date")} for f in (s.get("focus") or [])[:10]]}  # for the morning brief
 
     return ctx.step("check", go)

@@ -14,6 +14,8 @@ def db() -> sqlite3.Connection:
     c.execute("CREATE TABLE jobs (id TEXT, plugin TEXT, workflow TEXT, state TEXT, finished_at REAL, result TEXT,"
               " input TEXT, created_at REAL)")
     c.execute("CREATE TABLE approvals (title TEXT, state TEXT, created_at REAL)")
+    c.execute("CREATE TABLE events (kind TEXT, at REAL)")
+    c.execute("CREATE TABLE outbox (job_id TEXT, payload TEXT, created_at REAL)")
     return c
 
 

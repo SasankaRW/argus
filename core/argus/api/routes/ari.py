@@ -386,6 +386,12 @@ def build_router(deps: Deps) -> APIRouter:
             tid = await argus.store.write(keep)
             return {"conv": conv, "turn": tid, "reply": said, "action": action, "pending": pending}
 
+        if ari_mod.SKIP.match(text) and await argus.store.read(
+                lambda c: (c.execute("SELECT MAX(at) FROM events WHERE kind = 'ari.say'").fetchone()[0] or 0)
+                > time.time() - ari_mod.SKIP_S):  # "Ari, skip": the greeting stops and its card closes
+            await argus.store.write(lambda c: (insert_event(c, time.time(), "ari.stop", src="ari", dst="ari"),
+                                               insert_event(c, time.time(), "brief.skip", src="ari", dst="island")))
+            return await reply("Okay.")
         if ari_mod.BRIEF.match(text):  # "good morning": the morning brief, spoken
             said = await argus.spoken_brief()
             if body.source == "island-read" and time.time() - listener["seen"] < 75:  # the island's "Read it to me"

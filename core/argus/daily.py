@@ -182,11 +182,99 @@ def todays_reminders(conn: sqlite3.Connection, now: float) -> list[dict[str, Any
     return sorted(items, key=lambda x: (x["time"] is None, x["time"] or ""))
 
 
+def _result_since(conn: sqlite3.Connection, plugin: str, workflows: tuple[str, ...], since: float) -> dict | None:
+    """The newest succeeded result of one of a plugin's workflows that finished after `since`, else None. The
+    morning brief reads what plugins already found (their scheduled runs), never asks them live."""
+    r = conn.execute(f"SELECT result FROM jobs WHERE plugin = ? AND workflow IN ({','.join('?' * len(workflows))})"
+                     " AND state = 'succeeded' AND finished_at >= ? ORDER BY finished_at DESC LIMIT 1",
+                     (plugin, *workflows, since)).fetchone()
+    try:
+        res = json.loads(r[0]) if r and r[0] else None
+    except ValueError:
+        return None
+    return res if isinstance(res, dict) else None
+
+
+def _midnight(now: float) -> float:
+    return datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
+def last_greeted(conn: sqlite3.Connection) -> float | None:
+    """When the island last greeted you (the first sit-down of a day), from its `brief.greeted` event."""
+    r = conn.execute("SELECT MAX(at) FROM events WHERE kind = 'brief.greeted'").fetchone()
+    return float(r[0]) if r and r[0] is not None else None
+
+
+def greeted_today(conn: sqlite3.Connection, now: float) -> bool:
+    at = last_greeted(conn)
+    return at is not None and at >= _midnight(now)
+
+
+def lab_warnings(conn: sqlite3.Connection, now: float) -> list[str]:
+    """What the home lab check (hourly, on the PC) last found wrong: disks, GPU heat, backup age, Tailscale. Only
+    a check from the last 24 hours counts."""
+    res = _result_since(conn, "homelab", ("check", "status"), now - 86400) or {}
+    return [str(t) for t in res.get("attention") or [] if str(t).strip()][:5]
+
+
+def bills_soon(conn: sqlite3.Connection, now: float, days: int = 3) -> list[dict[str, Any]]:
+    """Bills not paid yet and due in the next `days` days, from Life Hub's `bills` run today (04:30). Days are
+    worked out again from the due date, so a run from early this morning is still right tonight."""
+    res = _result_since(conn, "lifehub", ("bills",), _midnight(now)) or {}
+    today = datetime.fromtimestamp(now).date()
+    out = []
+    for b in res.get("bills") or []:
+        if not isinstance(b, dict) or b.get("paid_on") or not b.get("due"):
+            continue
+        try:
+            left = (datetime.strptime(str(b["due"])[:10], "%Y-%m-%d").date() - today).days
+        except ValueError:
+            continue
+        if 0 <= left <= days:
+            out.append({"name": str(b.get("name") or "a bill"), "amount": b.get("amount"),
+                        "currency": b.get("currency") or res.get("currency") or "", "days": left})
+    return sorted(out, key=lambda b: b["days"])
+
+
+def watcher_alerts(conn: sqlite3.Connection, now: float) -> list[str]:
+    """What the watchers (price drops, back in stock) told the phone since you were last greeted (at most a day
+    back). There is no "seen" mark on a phone message, so the last greeting stands in for it."""
+    since = max(last_greeted(conn) or 0, now - 86400)
+    rows = conn.execute("SELECT o.payload FROM outbox o JOIN jobs j ON j.id = o.job_id WHERE j.plugin = 'watchers'"
+                        " AND o.created_at >= ? ORDER BY o.created_at", (since,)).fetchall()
+    out: list[str] = []
+    for (payload,) in rows:
+        try:
+            title = str((json.loads(payload) or {}).get("title") or "")
+        except ValueError:
+            continue
+        title = title.removeprefix("Watcher: ").strip()
+        if title and title not in out:
+            out.append(title)
+    return out
+
+
+def work_today(conn: sqlite3.Connection, now: float) -> dict[str, list[dict[str, Any]]]:
+    """Tracker, from its `check` run today: {overdue, due_today, focus} as [{key, title}]. Overdue ones need you;
+    due today and the rest of the focus list (in progress, urgent) are today's plan. Each issue is in one list."""
+    res = _result_since(conn, "tracker", ("check",), _midnight(now)) or {}
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+    out: dict[str, list[dict[str, Any]]] = {"overdue": [], "due_today": [], "focus": []}
+    for f in res.get("focus") or []:
+        if not isinstance(f, dict) or not f.get("title") or f.get("status") == "done":
+            continue
+        due = str(f.get("due") or "")[:10]
+        kind = "overdue" if due and due < today else "due_today" if due == today else "focus"
+        out[kind].append({"key": str(f.get("key") or ""), "title": str(f["title"])})
+    return out
+
+
 def brief_parts(conn: sqlite3.Connection, now: float, *, last_backup: dict | None,
                 weather: str = "") -> dict[str, Any]:
     """What the morning brief says, before it is worded for the phone (compose_brief) or for Ari (say_brief):
-    the weather headline, what your diary says is today, and only what needs you (approvals waiting, a failed
-    backup, jobs that failed overnight). No statistics."""
+    the weather headline, only what needs you (approvals waiting, a failed backup, jobs that failed overnight, lab
+    warnings, bills due in 3 days, watcher alerts, overdue issues), and today's plan (what your diary says is
+    today, Tracker's issues due today and its focus list). No statistics."""
     since = now - 12 * 3600
     dead = conn.execute("SELECT plugin, workflow FROM jobs WHERE state = 'dead' AND finished_at >= ?"
                         " AND plugin NOT IN ('ask', 'ari') ORDER BY finished_at", (since,)).fetchall()
@@ -194,9 +282,38 @@ def brief_parts(conn: sqlite3.Connection, now: float, *, last_backup: dict | Non
     b = last_backup if last_backup and not last_backup.get("ok") else None  # only a failed one needs you
     if b:  # the backup row already says it: its jobs aren't counted again as "failed overnight"
         dead = [r for r in dead if r["plugin"] != "backup"]
+    lab = lab_warnings(conn, now)
+    if b:  # the failed backup is said once
+        lab = [t for t in lab if "backup" not in t.lower()]
     return {"weather": weather, "reminders": todays_reminders(conn, now), "waiting": waiting,
             "dead": sorted({_name(r) for r in dead}), "dead_n": len(dead),
-            "backup": {k: b.get(k) for k in ("ok", "at", "problem")} if b else None}
+            "backup": {k: b.get(k) for k in ("ok", "at", "problem")} if b else None,
+            "lab": lab, "bills": bills_soon(conn, now), "alerts": watcher_alerts(conn, now),
+            "work": work_today(conn, now)}
+
+
+def needs_you(p: dict[str, Any]) -> bool:
+    w = p.get("work") or {}
+    return bool(p.get("waiting") or p.get("backup") or p.get("dead_n") or p.get("lab") or p.get("bills")
+                or p.get("alerts") or w.get("overdue"))
+
+
+def money(amount: Any, currency: str) -> str:
+    """45000, "LKR" -> "LKR 45,000"; no amount -> ""."""
+    try:
+        n = float(amount)
+    except (TypeError, ValueError):
+        return ""
+    return f"{currency} {n:,.0f}".strip() if n == int(n) else f"{currency} {n:,.2f}".strip()
+
+
+def when_due(days: int) -> str:
+    return "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
+
+
+def bill_words(b: dict[str, Any]) -> str:
+    amt = money(b.get("amount"), b.get("currency") or "")
+    return f"{b['name']}{(' ' + amt) if amt else ''} {when_due(int(b['days']))}"
 
 
 def _hm(t: str | None) -> str:
@@ -212,17 +329,29 @@ def reminder_words(r: dict[str, Any]) -> str:
     return f"{_hm(r['time'])} {r['text']}" if r.get("time") else str(r["text"])
 
 
+def _more(items: list[str], shown: int, sep: str = "; ") -> str:
+    """ "a; b" and "a; b, and two more" when there are more than `shown`."""
+    head = sep.join(items[:shown])
+    return head + (f", and {_num(len(items) - shown)} more" if len(items) > shown else "")
+
+
+def plan_items(p: dict[str, Any]) -> list[str]:
+    """Today's plan in words: the diary's reminders (those with a time first), then Tracker's issues due today,
+    then the rest of its focus list."""
+    w = p.get("work") or {}
+    return ([reminder_words(r) for r in p.get("reminders") or []]
+            + [f"{x['title']} (due today)" for x in w.get("due_today") or []]
+            + [x["title"] for x in w.get("focus") or []])
+
+
 def compose_brief(conn: sqlite3.Connection, now: float, *, last_backup: dict | None,
                   weather: str = "") -> tuple[str, str]:
-    """(title, text) of the morning brief for the phone. Plain lines: the weather, your diary's reminders, then
-    only what needs you."""
+    """(title, text) of the morning brief for the phone. Plain lines: the weather, only what needs you, then
+    today's plan (your diary's reminders, Tracker)."""
     p = brief_parts(conn, now, last_backup=last_backup, weather=weather)
     lines: list[str] = []
     if p["weather"]:
         lines.append(p["weather"])
-    if p["reminders"]:
-        lines.append("From your diary: " + "; ".join(reminder_words(r) for r in p["reminders"][:5])
-                     + ("…" if len(p["reminders"]) > 5 else "") + ".")
     if p["waiting"]:
         lines.append(f"Waiting for you: {len(p['waiting'])} (" + "; ".join(p["waiting"][:3]) + ").")
     if p["backup"]:
@@ -231,8 +360,34 @@ def compose_brief(conn: sqlite3.Connection, now: float, *, last_backup: dict | N
         names = p["dead"]
         lines.append(f"{p['dead_n']} thing{'s' if p['dead_n'] != 1 else ''} failed overnight"
                      f" ({', '.join(names[:3])}{'…' if len(names) > 3 else ''}).")
-    title = "Good morning" + (" - something needs you" if p["dead_n"] or p["waiting"] or p["backup"] else "")
+    lines.extend(attention_lines(p))
+    if p["reminders"]:
+        lines.append("From your diary: " + "; ".join(reminder_words(r) for r in p["reminders"][:5])
+                     + ("…" if len(p["reminders"]) > 5 else "") + ".")
+    w = p.get("work") or {}
+    work = [f"{x['title']} (due today)" for x in w.get("due_today") or []] + [x["title"] for x in w.get("focus") or []]
+    if work:
+        lines.append("Work today: " + "; ".join(work[:4]) + ("…" if len(work) > 4 else "") + ".")
+    title = "Good morning" + (" - something needs you" if needs_you(p) else "")
     return title, "\n".join(lines) if lines else "Nothing needs you."
+
+
+def attention_lines(p: dict[str, Any]) -> list[str]:
+    """The phone's lines for the newer "needs you" items: lab warnings, bills due soon, watcher alerts, overdue
+    issues."""
+    out = []
+    if p.get("lab"):
+        out.append("Lab: " + "; ".join(p["lab"][:3]) + ("…" if len(p["lab"]) > 3 else "") + ".")
+    if p.get("bills"):
+        out.append("Bills due: " + "; ".join(bill_words(b) for b in p["bills"][:3])
+                   + ("…" if len(p["bills"]) > 3 else "") + ".")
+    if p.get("alerts"):
+        out.append("Watchers: " + "; ".join(p["alerts"][:3]) + ("…" if len(p["alerts"]) > 3 else "") + ".")
+    over = (p.get("work") or {}).get("overdue") or []
+    if over:
+        out.append("Overdue: " + "; ".join(f"{x['key']} {x['title']}".strip() for x in over[:3])
+                   + ("…" if len(over) > 3 else "") + ".")
+    return out
 
 
 def _num(n: int) -> str:
@@ -244,18 +399,15 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{_num(n)} {one if n == 1 else many}"
 
 
-def say_brief(p: dict[str, Any], now: float) -> str:
-    """The brief as Ari says it on "good morning": short sentences, the weather, what your diary says is today,
-    then what needs you."""
+def say_brief(p: dict[str, Any], now: float, call_me: str = "") -> str:
+    """The brief as Ari says it (on "good morning", and when the island greets you at the first sit-down of the
+    day): short sentences, about 20 seconds. The weather, then only what needs you (one or two named, a count for
+    the rest), then today's plan. Facts and wording are from code; money is said, never acted on."""
     d = datetime.fromtimestamp(now)
     hello = "Good morning" if d.hour < 12 else "Good afternoon" if d.hour < 18 else "Good evening"
-    out = [f"{hello}. It's {clock(d.hour, d.minute)}."]
+    out = [f"{hello}{', ' + call_me if call_me else ''}. It's {clock(d.hour, d.minute)}."]
     if p["weather"]:
         out.append(p["weather"])
-    rem = p.get("reminders") or []
-    if rem:
-        out.append("From your diary: " + "; ".join(reminder_words(r) for r in rem[:3])
-                   + (f", and {_num(len(rem) - 3)} more." if len(rem) > 3 else "."))
     if p["waiting"]:
         first = p["waiting"][0]
         out.append(f"{_count(len(p['waiting']), 'thing waits', 'things wait').capitalize()} for you"
@@ -265,9 +417,49 @@ def say_brief(p: dict[str, Any], now: float) -> str:
     if p["dead_n"]:
         out.append(f"{_count(p['dead_n'], 'thing', 'things').capitalize()} failed overnight: "
                    f"{', '.join(p['dead'][:2])}.")
-    if not (rem or p["waiting"] or p["backup"] or p["dead_n"]):
+    lab = p.get("lab") or []
+    if lab:
+        out.append(f"The lab: {lab[0]}" + (f", and {_num(len(lab) - 1)} more." if len(lab) > 1 else "."))
+    bills = p.get("bills") or []
+    if bills:
+        out.append(("Bill due: " if len(bills) == 1 else "Bills due: ")
+                   + _more([bill_words(b) for b in bills], 2) + ".")
+    alerts = p.get("alerts") or []
+    if alerts:
+        out.append(("A watcher went off: " if len(alerts) == 1 else "Watchers went off: ") + _more(alerts, 2) + ".")
+    over = (p.get("work") or {}).get("overdue") or []
+    if over:
+        out.append("Overdue: " + _more([x["title"] for x in over], 2) + ".")
+    if not needs_you(p):
         out.append("Nothing needs you.")
+    rem = p.get("reminders") or []
+    if rem:
+        out.append("From your diary: " + "; ".join(reminder_words(r) for r in rem[:3])
+                   + (f", and {_num(len(rem) - 3)} more." if len(rem) > 3 else "."))
+    w = p.get("work") or {}
+    work = [f"{x['title']}, due today" for x in w.get("due_today") or []] + [x["title"] for x in w.get("focus") or []]
+    if work:
+        out.append("For work: " + _more(work, 2) + ".")
     return " ".join(out)
+
+
+def fallback_note(p: dict[str, Any]) -> tuple[str, str]:
+    """(title, text) of the short phone note when you haven't sat at the PC by `brief.fallback_time`: only what
+    needs you and today's plan, no weather (the 07:00 brief had it)."""
+    lines = []
+    if p["waiting"]:
+        lines.append(f"Waiting for you: {len(p['waiting'])}.")
+    if p["backup"]:
+        lines.append("Backup failed.")
+    if p["dead_n"]:
+        lines.append(f"{p['dead_n']} thing{'s' if p['dead_n'] != 1 else ''} failed overnight.")
+    lines.extend(attention_lines(p))
+    plan = plan_items(p)
+    if plan:
+        lines.append("Today: " + "; ".join(plan[:4]) + ("…" if len(plan) > 4 else "") + ".")
+    if not needs_you(p) and not plan:
+        lines.append("Nothing needs you, nothing planned.")
+    return ("Not at the PC yet" + (" - something needs you" if needs_you(p) else "")), "\n".join(lines)
 
 
 def last_health(conn: sqlite3.Connection) -> dict | None:

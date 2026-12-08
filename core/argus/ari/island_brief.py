@@ -1,7 +1,10 @@
-"""The island's morning briefing: when to show it, and what its card says (no Qt in here, so it is testable).
+"""The island's daily greeting: when to show it, and what its card says (no Qt in here, so it is testable).
 
-The island shows the card once a day when you sit down: the PC has had no input for 3 hours, then input comes,
-between 05:00 and 12:00, and it hasn't shown today (data/island-brief.json). The data is `GET /brief/today`.
+The island greets you once a day, the first time you sit at the PC: the island starts at logon (the first input
+counts), or the PC has had no input for 3 hours and then input comes (back from the night, unlocked). Between 05:00
+and 22:00, and only if it hasn't greeted you today (data/island-brief.json). The data is `GET /brief/today`; it tells
+Argus with `POST /brief/greet` (so the phone's 09:00 fallback isn't sent), and Ari says it aloud unless you're in a
+call or a game (then the card alone). "Ari, skip" stops it and closes the card.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from typing import Any
 AWAY_S = 3 * 3600      # no input for this long, then input: you sat down
 PRESENT_S = 60.0       # "input arrived" / "you're here": the last input was this recent
 EVERY_S = 5.0          # how often the sit-down check runs (while the window is open)
-FROM_H, UNTIL_H = 5, 12
+FROM_H, UNTIL_H = 5, 22  # the first sit-down of the day, morning or not
 HIDE_S = 25.0          # the card closes itself after this long if the pointer never entered it
 QUIET = "#8c8c92"      # the island's quiet dot
 ACCENT, AMBER, CORAL, GREEN = "#a6c8ff", "#ffc58f", "#ff9d94", "#8fe3ad"
@@ -40,7 +43,7 @@ def today_key(now: datetime) -> str:
 def decide(sit: Sit, idle: float, now: datetime, shown_day: str | None, blocked: bool) -> tuple[Sit, bool]:
     """(the memory for the next look, show the card now). `idle` is seconds since the last input; `blocked` is
     game mode, a fullscreen app in front, Ari busy, or the island already open. A block holds the card back (it
-    stays owed) until the next look where nothing blocks and you are still at the PC, before noon."""
+    stays owed) until the next look where nothing blocks and you are still at the PC, before 22:00."""
     if not in_window(now) or shown_day == today_key(now):
         return Sit(idle, False), False
     pending = sit.pending
@@ -55,7 +58,7 @@ def decide(sit: Sit, idle: float, now: datetime, shown_day: str | None, blocked:
 
 def seconds_to_watch(now: datetime, shown_day: str | None) -> float:
     """0 when the sit-down check should be running, else how long until the window next opens (05:00 today, or
-    tomorrow once the card has been shown today or noon has passed)."""
+    tomorrow once the card has been shown today or 22:00 has passed)."""
     if watching(now, shown_day):
         return 0.0
     start = now.replace(hour=FROM_H, minute=0, second=0, microsecond=0)
@@ -70,8 +73,18 @@ def watching(now: datetime, shown_day: str | None) -> bool:
 
 
 def row_open(now: datetime, shown_day: str | None) -> bool:
-    """The "Morning brief" row on the island's Ari page: once the card has shown today, until noon."""
+    """The "Today's brief" row on the island's Ari page: once the card has shown today, until 22:00."""
     return now.hour < UNTIL_H and shown_day == today_key(now)
+
+
+def hello(now: datetime) -> str:
+    return "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+
+
+def speak_greeting(greet_on: bool, busy: str | None) -> bool:
+    """Ari says the greeting aloud only with brief.greet_on_login on and not in a call or a game (busy.now()); else
+    the card alone."""
+    return bool(greet_on) and busy is None
 
 
 def load_shown(path: Path = STORE) -> str | None:
@@ -103,11 +116,28 @@ def _hm(t: Any) -> str:
     return f"{h % 12 or 12}:{m:02d} {'am' if h < 12 else 'pm'}"
 
 
-def card_rows(data: dict, now: datetime) -> list[dict]:
+def _money(amount: Any, currency: str) -> str:
+    try:
+        n = float(amount)
+    except (TypeError, ValueError):
+        return ""
+    return f"{currency} {n:,.0f}".strip()
+
+
+def _due(days: int) -> str:
+    return "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
+
+
+ROOM = 6  # rows the card has room for under the rain strip (a heading counts as one); ROOM + 2 without it
+
+
+def card_rows(data: dict, now: datetime, room: int = 99) -> list[dict]:
     """The card's rows from GET /brief/today: {dot, text, right, action} (`right` is "›" when the row opens
-    something), and {"head": "From your diary"} for a small heading. What needs you comes first (approvals
-    waiting, a failed backup, things that failed overnight), then what your diary says is today (up to 4). A row
-    with nothing to say is left out; a quiet morning gets the one line "Nothing needs you"."""
+    something), and {"head": ...} for a small heading. What needs you comes first (approvals waiting, a failed
+    backup, things that failed overnight, lab warnings, bills due soon, watcher alerts, overdue issues), then
+    "Today": what your diary says is today and Tracker's issues due today or in focus (up to 5). A row with nothing
+    to say is left out; a quiet day gets the one line "Nothing needs you". At most `room` rows: what needs you
+    comes first (its extras folded into "N more need you"), today's plan gets what is left (at least one row)."""
     p = data.get("parts") or {}
     rows: list[dict] = []
     waiting = p.get("waiting") or []
@@ -120,14 +150,48 @@ def card_rows(data: dict, now: datetime) -> list[dict]:
         first = (p.get("dead") or [""])[0]
         rows.append({"dot": CORAL, "text": f"{_n(p['dead_n'], 'thing', 'things')} failed overnight"
                      + (f" · {first}" if first else ""), "right": "›", "action": "show:runs"})
-    rem = [r for r in p.get("reminders") or [] if isinstance(r, dict) and r.get("text")]
-    if rem:
-        rows.append({"head": "From your diary"})
-        for r in rem[:4]:
-            rows.append({"dot": ACCENT, "text": str(r["text"]), "right": _hm(r["time"]) if r.get("time") else "",
-                         "action": None})
+    lab = [str(t) for t in p.get("lab") or [] if t]
+    if lab:
+        rows.append({"dot": AMBER, "text": lab[0] if len(lab) == 1 else f"{len(lab)} lab warnings · {lab[0]}",
+                     "right": "", "action": None})
+    for b in (p.get("bills") or [])[:2]:
+        if isinstance(b, dict) and b.get("name"):
+            rows.append({"dot": AMBER, "text": f"{b['name']} due {_due(int(b.get('days') or 0))}",
+                         "right": _money(b.get("amount"), str(b.get("currency") or "")), "action": None})
+    alerts = [str(t) for t in p.get("alerts") or [] if t]
+    if alerts:
+        rows.append({"dot": ACCENT, "text": alerts[0] if len(alerts) == 1 else f"{len(alerts)} watcher alerts · "
+                     + alerts[0], "right": "", "action": None})
+    work = p.get("work") or {}
+    for x in (work.get("overdue") or [])[:2]:
+        rows.append({"dot": CORAL, "text": f"Overdue · {x.get('title')}", "right": str(x.get("key") or ""),
+                     "action": None})
     if not rows:  # a quiet morning: one calm line, so the card isn't just a weather report with a gap
         rows.append({"dot": QUIET, "text": "Nothing needs you", "right": "", "action": None})
+    today: list[dict] = []
+    for r in p.get("reminders") or []:
+        if isinstance(r, dict) and r.get("text"):
+            today.append({"dot": ACCENT, "text": str(r["text"]), "right": _hm(r["time"]) if r.get("time") else "",
+                          "action": None})
+    for x in work.get("due_today") or []:
+        today.append({"dot": ACCENT, "text": str(x.get("title")), "right": "due today", "action": None})
+    for x in work.get("focus") or []:
+        today.append({"dot": QUIET, "text": str(x.get("title")), "right": str(x.get("key") or ""), "action": None})
+    today = today[:5]
+    if room < 99:
+        keep_needs = max(1, room - (2 if today else 0))  # today's plan keeps its heading and one row
+        if len(rows) > keep_needs:
+            extra = len(rows) - keep_needs + 1
+            rows = rows[:keep_needs - 1] + [{"dot": QUIET, "text": f"{extra} more need you", "right": "",
+                                              "action": None}]
+        left = room - len(rows) - 1
+        if len(today) > left:
+            more = len(today) - max(0, left - 1)
+            today = today[:max(0, left - 1)] + [{"dot": QUIET, "text": f"{more} more today" if left > 1 else
+                                                 f"{more} things today", "right": "", "action": None}]
+    if today:
+        rows.append({"head": "Today"})
+        rows.extend(today)
     return rows
 
 
@@ -168,17 +232,24 @@ def sample(kind: str, now: datetime) -> dict[str, Any]:
     wx = {"place": "Colombo", "now": 27.0, "low": 25.0, "high": 31.0, "rain": 80, "sky": "showers"}
     day = hours({13: 40, 14: 70, 15: 80, 16: 80, 17: 60, 18: 30})
     parts: dict[str, Any] = {
-        "weather": "", "waiting": [], "dead": [], "dead_n": 0, "backup": None,
+        "weather": "", "waiting": [], "dead": [], "dead_n": 0, "backup": None, "lab": [], "bills": [],
+        "alerts": [], "work": {"overdue": [], "due_today": [{"key": "ACME-14", "title": "Send the invoice"}],
+                               "focus": [{"key": "ACME-9", "title": "Checkout redesign"}]},
         "reminders": [{"text": "Dentist appointment", "time": "15:30", "mentioned_on": "2026-11-17"},
                       {"text": "Call Kasun about the trip", "time": None, "mentioned_on": "2026-11-18"}]}
     if kind == "quiet":
         wx = {**wx, "rain": 10, "sky": "clear", "now": 26.0}
         parts["reminders"] = []
+        parts["work"] = {"overdue": [], "due_today": [], "focus": []}
         day = hours({})
     elif kind == "trouble":
         parts.update(dead=["vault.tidy"], dead_n=1, waiting=["Approve email draft", "Delete old logs",
                                                               "Install update"],
-                     backup={"ok": False, "at": now.timestamp(), "problem": "the target drive is full"})
+                     backup={"ok": False, "at": now.timestamp(), "problem": "the target drive is full"},
+                     lab=["D: has 6% free"], bills=[{"name": "Rent", "amount": 45000, "currency": "LKR", "days": 1}],
+                     alerts=["Sony WH-1000XM5 dropped to LKR 89,900"],
+                     work={"overdue": [{"key": "ACME-12", "title": "Fix the checkout bug"}],
+                           "due_today": [{"key": "ACME-14", "title": "Send the invoice"}], "focus": []})
         wx = {**wx, "sky": "thunderstorms"}
         day = hours({11: 50, 12: 70, 13: 90, 14: 90, 15: 70, 16: 40}, code=95, mm=5.0)
     return {"day": today_key(now), "at": now.timestamp(), "parts": parts,

@@ -25,6 +25,8 @@ FIELDS: list[tuple[str, str, str]] = [
     ("brief.enabled", "Phone", "Morning brief on the phone"),
     ("brief.at", "Phone", "Morning brief at"),
     ("brief.weather", "Phone", "Weather in the brief: your town (e.g. Colombo)"),
+    ("brief.greet_on_login", "Phone", "Ari greets you the first time you sit at the PC each day"),
+    ("brief.fallback_time", "Phone", "Not at the PC by then: a short note to the phone"),
     ("summary.enabled", "Phone", "Evening summary on the phone"),
     ("summary.at", "Phone", "Evening summary at"),
     ("approvals.remind_hours", "Approvals", "Remind me about a waiting approval after (hours)"),

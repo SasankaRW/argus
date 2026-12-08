@@ -464,6 +464,10 @@ class BriefConfig(_Strict):
     enabled: bool = True
     at: str = Field("07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # local time: the phone gets the morning brief
     weather: str = Field("", max_length=80)  # a town ("Colombo", "Kandy, LK"): today's forecast in the brief
+    # The first time you sit at the PC each day (logon, or back after 3+ hours away) the island shows the brief and
+    # Ari says it (only the card in a call or a game). Not at the PC by fallback_time: a short note to the phone.
+    greet_on_login: bool = True
+    fallback_time: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class SummaryConfig(_Strict):
