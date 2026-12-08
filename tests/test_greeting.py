@@ -190,7 +190,7 @@ def test_ari_skip_stops_a_spoken_greeting_and_closes_its_card(tmp_path):
         cl = client(srv.url)
         a.listener_seen = lambda: time.time()  # the PC's listener is running
         g = cl.post("/brief/greet", {"speak": True})
-        assert g["spoken"] and g["said"].startswith("Good")
+        assert g["spoken"] and g["said"].startswith("Welcome back.")
         r = cl.post("/ari", {"text": "Ari, skip"})
         assert r["reply"] == "Okay."
         kinds = [e["kind"] for e in cl.get("/events?kinds=brief.,ari.say,ari.stop")["events"]]
@@ -220,3 +220,37 @@ def test_the_good_morning_chat_turn_leaves_bill_amounts_out():
     at8 = datetime(2026, 9, 30, 8, 5).timestamp()
     said = say_brief(full(), at8, amounts=False)
     assert "Bills due: Rent tomorrow; Netflix in 3 days, and one more." in said and "LKR" not in said
+
+
+def test_what_ari_has_for_you_since_the_last_greeting(tmp_path):
+    a = make(tmp_path).open()
+    now = ts(8)
+
+    def msg(oid, title, prio, key=None, job=None, at=None):
+        return lambda c: c.execute(
+            "INSERT INTO outbox (id, kind, dedupe_key, payload, state, next_try_at, job_id, created_at, updated_at)"
+            " VALUES (?, 'phone', ?, ?, 'sent', ?, ?, ?, ?)",
+            (oid, key, json.dumps({"title": title, "message": "x", "priority": prio}), now, job, at or now - 600,
+             at or now - 600))
+    run(a.store.write(msg("o1", "Disk on Calypso is almost full", 4)))
+    run(a.store.write(msg("o2", "Ordinary news", 3)))  # not important
+    run(a.store.write(msg("o3", "Approve this", 4, key="approval:x")))  # an approval: said as "waiting"
+    t = job(a, "tracker", "check", {}, now - 700)
+    run(a.store.write(msg("o4", "Overdue in Tracker", 5, job=t)))  # said as "overdue"
+    run(a.store.write(msg("o5", "Yesterday's alarm", 5, at=now - 30 * 3600)))  # over a day old
+    run(a.store.write(lambda c: insert_event(c, now - 3600, "ari.health", src="argus", data={
+        "ok": False, "checks": [{"name": "whisper", "level": "bad", "detail": "the model isn't loading"},
+                                {"name": "searx", "level": "warn", "detail": "slow"}]})))
+    assert parts(a, now)["ari"] == ["whisper: the model isn't loading", "Disk on Calypso is almost full"]
+    run(a.store.write(lambda c: insert_event(c, now - 60, "brief.greeted", src="island")))
+    assert parts(a, now)["ari"] == ["whisper: the model isn't loading"]  # the message was before the greeting
+    a.store.close()
+
+
+def test_the_first_sit_down_says_welcome_back_and_your_tasks():
+    at8 = datetime(2026, 9, 30, 8, 5).timestamp()
+    said = say_brief(full(weather="", waiting=[], lab=[], bills=[], alerts=[], ari=["whisper: the model isn't loading"],
+                          work={"overdue": [], "due_today": [{"key": "A-1", "title": "Send the invoice"}],
+                                "focus": []}), at8, "Sas", welcome=True)
+    assert said == ("Welcome back, Sas. It's 8:05 am. Ari has something for you: whisper: the model isn't loading. "
+                    "From your diary: 3:30 pm Dentist; Call Kasun. Your tasks: Send the invoice, due today.")

@@ -128,71 +128,91 @@ def _due(days: int) -> str:
     return "today" if days == 0 else "tomorrow" if days == 1 else f"in {days} days"
 
 
-ROOM = 6  # rows the card has room for under the rain strip (a heading counts as one); ROOM + 2 without it
+ROOM = 6  # rows the card has room for under the rain strip (a heading counts as one); more without it
+NEEDS_BG, TODAY_BG, CALM_BG = "#2a2030", "#1a1a1e", "#17271c"  # the sections' tones: tertiary, neutral, success
+NEEDS_INK, CALM_INK = "#f8d8fe", "#b6f2c3"
+
+
+def _row(icon: str, dot: str, text: str, right: str = "", action: str | None = None, group: str = "needs") -> dict:
+    return {"icon": icon, "dot": dot, "text": text, "right": right, "action": action, "group": group}
 
 
 def card_rows(data: dict, now: datetime, room: int = 99) -> list[dict]:
-    """The card's rows from GET /brief/today: {dot, text, right, action} (`right` is "›" when the row opens
-    something), and {"head": ...} for a small heading. What needs you comes first (approvals waiting, a failed
-    backup, things that failed overnight, lab warnings, bills due soon, watcher alerts, overdue issues), then
-    "Today": what your diary says is today and Tracker's issues due today or in focus (up to 5). A row with nothing
-    to say is left out; a quiet day gets the one line "Nothing needs you". At most `room` rows: what needs you
-    comes first (its extras folded into "N more need you"), today's plan gets what is left (at least one row)."""
+    """The card's rows from GET /brief/today, in two sections. "Needs you" ({"head", "count", "group": "needs"}
+    then its rows): approvals waiting, a failed backup, things that failed overnight, lab warnings, bills due soon,
+    watcher alerts, what Ari has for you, overdue issues. "Today": your tasks (the diary's reminders, Tracker's
+    issues due today or in focus, up to 5). A row is {icon, dot, text, right, action, group}; `right` is "›" when it
+    opens something. Nothing needing you: one calm row ("group": "calm") instead of the section. At most `room`
+    rows, headings included: what needs you comes first (extras folded into "N more"), today gets what's left."""
     p = data.get("parts") or {}
-    rows: list[dict] = []
+    needs: list[dict] = []
     waiting = p.get("waiting") or []
     if waiting:
-        rows.append({"dot": AMBER, "text": f"{len(waiting)} waiting for you", "right": "›",
-                     "action": "show:inbox"})
+        needs.append(_row("inbox", AMBER, f"{len(waiting)} waiting for you", "›", "show:inbox"))
     if p.get("backup"):
-        rows.append({"dot": CORAL, "text": "Backup failed", "right": "›", "action": "show:runs"})
+        needs.append(_row("backup", CORAL, "Backup failed", "›", "show:runs"))
     if p.get("dead_n"):
         first = (p.get("dead") or [""])[0]
-        rows.append({"dot": CORAL, "text": f"{_n(p['dead_n'], 'thing', 'things')} failed overnight"
-                     + (f" · {first}" if first else ""), "right": "›", "action": "show:runs"})
+        needs.append(_row("error", CORAL, f"{_n(p['dead_n'], 'thing', 'things')} failed overnight"
+                          + (f" · {first}" if first else ""), "›", "show:runs"))
     lab = [str(t) for t in p.get("lab") or [] if t]
     if lab:
-        rows.append({"dot": AMBER, "text": lab[0] if len(lab) == 1 else f"{len(lab)} lab warnings · {lab[0]}",
-                     "right": "", "action": None})
+        needs.append(_row("dns", AMBER, lab[0] if len(lab) == 1 else f"{len(lab)} lab warnings · {lab[0]}"))
     for b in (p.get("bills") or [])[:2]:
         if isinstance(b, dict) and b.get("name"):
-            rows.append({"dot": AMBER, "text": f"{b['name']} due {_due(int(b.get('days') or 0))}",
-                         "right": _money(b.get("amount"), str(b.get("currency") or "")), "action": None})
+            needs.append(_row("receipt_long", AMBER, f"{b['name']} due {_due(int(b.get('days') or 0))}",
+                              _money(b.get("amount"), str(b.get("currency") or ""))))
     alerts = [str(t) for t in p.get("alerts") or [] if t]
     if alerts:
-        rows.append({"dot": ACCENT, "text": alerts[0] if len(alerts) == 1 else f"{len(alerts)} watcher alerts · "
-                     + alerts[0], "right": "", "action": None})
+        needs.append(_row("sell", ACCENT, alerts[0] if len(alerts) == 1 else f"{len(alerts)} watcher alerts · "
+                          + alerts[0]))
+    for t in [str(t) for t in p.get("ari") or [] if t][:2]:
+        needs.append(_row("auto_awesome", NEEDS_INK, t))
     work = p.get("work") or {}
     for x in (work.get("overdue") or [])[:2]:
-        rows.append({"dot": CORAL, "text": f"Overdue · {x.get('title')}", "right": str(x.get("key") or ""),
-                     "action": None})
-    if not rows:  # a quiet morning: one calm line, so the card isn't just a weather report with a gap
-        rows.append({"dot": QUIET, "text": "Nothing needs you", "right": "", "action": None})
+        needs.append(_row("schedule", CORAL, f"Overdue · {x.get('title')}", str(x.get("key") or "")))
     today: list[dict] = []
     for r in p.get("reminders") or []:
         if isinstance(r, dict) and r.get("text"):
-            today.append({"dot": ACCENT, "text": str(r["text"]), "right": _hm(r["time"]) if r.get("time") else "",
-                          "action": None})
+            today.append(_row("event", ACCENT, str(r["text"]), _hm(r["time"]) if r.get("time") else "", None, "today"))
     for x in work.get("due_today") or []:
-        today.append({"dot": ACCENT, "text": str(x.get("title")), "right": "due today", "action": None})
+        today.append(_row("task_alt", ACCENT, str(x.get("title")), "due today", None, "today"))
     for x in work.get("focus") or []:
-        today.append({"dot": QUIET, "text": str(x.get("title")), "right": str(x.get("key") or ""), "action": None})
+        today.append(_row("radio_button_unchecked", QUIET, str(x.get("title")), str(x.get("key") or ""), None,
+                          "today"))
     today = today[:5]
+    n_needs, n_today = len(needs), len(today)
     if room < 99:
-        keep_needs = max(1, room - (2 if today else 0))  # today's plan keeps its heading and one row
-        if len(rows) > keep_needs:
-            extra = len(rows) - keep_needs + 1
-            rows = rows[:keep_needs - 1] + [{"dot": QUIET, "text": f"{extra} more need you", "right": "",
-                                              "action": None}]
-        left = room - len(rows) - 1
+        head = 1 if needs else 0
+        keep = max(1, room - head - (1 + min(3, len(today)) if today else 0))  # your tasks keep up to 3 rows
+        if len(needs) > keep:
+            needs = needs[:keep - 1] + [_row("more_horiz", QUIET, f"{len(needs) - keep + 1} more")]
+        left = room - (head + len(needs) if needs else 1) - 1
         if len(today) > left:
             more = len(today) - max(0, left - 1)
-            today = today[:max(0, left - 1)] + [{"dot": QUIET, "text": f"{more} more today" if left > 1 else
-                                                 f"{more} things today", "right": "", "action": None}]
+            today = today[:max(0, left - 1)] + [_row("more_horiz", QUIET, f"{more} more" if left > 1 else
+                                                     f"{more} things today", group="today")]
+    rows: list[dict] = []
+    if needs:
+        rows.append({"head": "Needs you", "count": n_needs, "group": "needs"})
+        rows.extend(needs)
+    else:  # a quiet day: one calm line
+        rows.append(_row("check_circle", CALM_INK, "Nothing needs you", group="calm"))
     if today:
-        rows.append({"head": "Today"})
+        rows.append({"head": "Today", "count": n_today, "group": "today"})
         rows.extend(today)
     return rows
+
+
+def show_strip(strip: list[tuple[int, int]]) -> bool:
+    """The hourly rain bars only when rain is likely at some hour (40 %+); a dry day keeps the room for tasks."""
+    return any(pct >= 40 for _h, pct in strip)
+
+
+def title(now: datetime, name: str, welcome: bool) -> str:
+    """The card's greeting: "Welcome back, Sas" at the first sit-down of the day, else by the hour."""
+    hi = "Welcome back" if welcome else hello(now)
+    return f"{hi}, {name}" if name else hi
 
 
 def outlook(data: dict) -> tuple[str, list[tuple[int, int]]]:
@@ -233,7 +253,7 @@ def sample(kind: str, now: datetime) -> dict[str, Any]:
     day = hours({13: 40, 14: 70, 15: 80, 16: 80, 17: 60, 18: 30})
     parts: dict[str, Any] = {
         "weather": "", "waiting": [], "dead": [], "dead_n": 0, "backup": None, "lab": [], "bills": [],
-        "alerts": [], "work": {"overdue": [], "due_today": [{"key": "ACME-14", "title": "Send the invoice"}],
+        "alerts": [], "ari": [], "work": {"overdue": [], "due_today": [{"key": "ACME-14", "title": "Send the invoice"}],
                                "focus": [{"key": "ACME-9", "title": "Checkout redesign"}]},
         "reminders": [{"text": "Dentist appointment", "time": "15:30", "mentioned_on": "2026-11-17"},
                       {"text": "Call Kasun about the trip", "time": None, "mentioned_on": "2026-11-18"}]}
@@ -247,10 +267,12 @@ def sample(kind: str, now: datetime) -> dict[str, Any]:
                                                               "Install update"],
                      backup={"ok": False, "at": now.timestamp(), "problem": "the target drive is full"},
                      lab=["D: has 6% free"], bills=[{"name": "Rent", "amount": 45000, "currency": "LKR", "days": 1}],
-                     alerts=["Sony WH-1000XM5 dropped to LKR 89,900"],
+                     alerts=["Sony WH-1000XM5 dropped to LKR 89,900"], ari=["Whisper isn't loading"],
                      work={"overdue": [{"key": "ACME-12", "title": "Fix the checkout bug"}],
                            "due_today": [{"key": "ACME-14", "title": "Send the invoice"}], "focus": []})
         wx = {**wx, "sky": "thunderstorms"}
         day = hours({11: 50, 12: 70, 13: 90, 14: 90, 15: 70, 16: 40}, code=95, mm=5.0)
-    return {"day": today_key(now), "at": now.timestamp(), "parts": parts,
+    if kind == "normal":
+        parts["waiting"] = ["Approve email draft"]
+    return {"day": today_key(now), "at": now.timestamp(), "parts": parts, "name": "Sas",
             "weather": {**wx, "outlook": rain_outlook(day)}}

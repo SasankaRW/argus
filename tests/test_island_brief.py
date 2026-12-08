@@ -100,10 +100,14 @@ def parts(**over):
     return {"parts": {**p, **over}, "weather": {}}
 
 
+def texts(rows):
+    return [r.get("text") or r["head"] for r in rows]
+
+
 def test_an_empty_morning_has_one_calm_row():
     rows = ib.card_rows(parts(), at(8))
-    assert [r["text"] for r in rows] == ["Nothing needs you"]
-    assert rows[0]["action"] is None and rows[0]["dot"] == ib.QUIET
+    assert texts(rows) == ["Nothing needs you"]
+    assert rows[0]["group"] == "calm" and rows[0]["icon"] == "check_circle" and rows[0]["action"] is None
 
 
 def test_the_rows_come_in_order_of_need():
@@ -112,20 +116,20 @@ def test_the_rows_come_in_order_of_need():
     data = parts(waiting=["a", "b", "c"], dead=["vault.tidy"], dead_n=1, reminders=rem,
                  backup={"ok": False, "at": 1.0, "problem": "the drive is full"})
     rows = ib.card_rows(data, at(8))
-    assert [r.get("text") or r["head"] for r in rows] == [
-        "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy", "Today",
-        "Dentist", "Call Kasun", "C", "D", "E"]
-    assert rows[0]["action"] == "show:inbox" and rows[0]["right"] == "›" and rows[0]["dot"] == ib.AMBER
-    assert rows[2]["action"] == "show:runs" and rows[2]["dot"] == ib.CORAL
-    assert rows[4]["right"] == "3:30 pm" and rows[5]["right"] == ""
+    assert texts(rows) == ["Needs you", "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy",
+                           "Today", "Dentist", "Call Kasun", "C", "D", "E"]
+    assert rows[0]["count"] == 3 and rows[4]["count"] == 5
+    assert rows[1]["action"] == "show:inbox" and rows[1]["right"] == "›" and rows[1]["icon"] == "inbox"
+    assert rows[3]["action"] == "show:runs" and rows[3]["dot"] == ib.CORAL
+    assert rows[5]["right"] == "3:30 pm" and rows[6]["right"] == "" and rows[5]["group"] == "today"
 
 
 def test_rows_are_hidden_when_there_is_nothing_to_say():
-    assert [r["text"] for r in ib.card_rows(parts(dead=["a.x", "b.y"], dead_n=2), at(8))] == [
-        "2 things failed overnight · a.x"]
-    assert [r["text"] for r in ib.card_rows(parts(waiting=["x"]), at(8))] == ["1 waiting for you"]
+    assert texts(ib.card_rows(parts(dead=["a.x", "b.y"], dead_n=2), at(8))) == [
+        "Needs you", "2 things failed overnight · a.x"]
+    assert texts(ib.card_rows(parts(waiting=["x"]), at(8))) == ["Needs you", "1 waiting for you"]
     only = ib.card_rows(parts(reminders=[{"text": "Pay rent", "time": "09:00"}]), at(8))
-    assert [r.get("text") or r["head"] for r in only] == ["Nothing needs you", "Today", "Pay rent"]
+    assert texts(only) == ["Nothing needs you", "Today", "Pay rent"]
     for r in ib.card_rows(parts(waiting=["x"], dead=["a.x"], dead_n=3, backup={"ok": False}), at(8)):
         assert "job" not in r.get("text", "")  # no job counts anywhere
 
@@ -150,17 +154,18 @@ def test_the_weather_on_the_card():
 def test_the_preview_scenarios_have_their_rows():
     now = at(8)
     normal = ib.sample("normal", now)
-    assert [r.get("text") or r["head"] for r in ib.card_rows(normal, now)] == [
-        "Nothing needs you", "Today", "Dentist appointment", "Call Kasun about the trip", "Send the invoice",
-        "Checkout redesign"]
+    assert texts(ib.card_rows(normal, now)) == [
+        "Needs you", "1 waiting for you", "Today", "Dentist appointment", "Call Kasun about the trip",
+        "Send the invoice", "Checkout redesign"]
     head, strip = ib.outlook(normal)
     assert head.startswith("Rain likely") and len(strip) == 17 and max(p for _h, p in strip) == 80
     quiet = ib.sample("quiet", now)
-    assert [r["text"] for r in ib.card_rows(quiet, now)] == ["Nothing needs you"]
-    assert ib.outlook(quiet)[0] == "Dry all day"
+    assert texts(ib.card_rows(quiet, now)) == ["Nothing needs you"]
+    assert ib.outlook(quiet)[0] == "Dry all day" and not ib.show_strip(ib.outlook(quiet)[1])
     trouble = ib.sample("trouble", now)
-    assert [r.get("text") or r["head"] for r in ib.card_rows(trouble, now)][:3] == [
-        "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy"]
+    assert texts(ib.card_rows(trouble, now))[:4] == [
+        "Needs you", "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy"]
+    assert "Whisper isn't loading" in texts(ib.card_rows(trouble, now))
     assert ib.outlook(trouble)[0].startswith("Thunderstorms")
 
 
@@ -173,10 +178,10 @@ def test_brief_today_route(tmp_path):
         r = c.get("/brief/today", headers=W)
         assert r.status_code == 200
         body = r.json()
-        assert set(body) == {"day", "at", "parts", "weather", "greet"}
+        assert set(body) == {"day", "at", "parts", "weather", "greet", "name"}
         assert body["day"] == datetime.fromtimestamp(body["at"]).strftime("%Y-%m-%d")
         assert set(body["parts"]) == {"weather", "reminders", "waiting", "dead", "dead_n", "backup", "lab", "bills",
-                                      "alerts", "work"}  # no job counts
+                                      "alerts", "ari", "work"}  # no job counts
         assert body["weather"] == {}  # no town: the card copes
         assert body["parts"]["waiting"] == [] and body["parts"]["backup"] is None
         assert body["parts"]["reminders"] == [] and body["parts"]["weather"] == ""
@@ -255,17 +260,28 @@ def test_the_newer_needs_you_rows_and_todays_work():
                  bills=[{"name": "Rent", "amount": 45000, "currency": "LKR", "days": 1},
                         {"name": "Netflix", "amount": 2500, "currency": "LKR", "days": 3},
                         {"name": "Gym", "amount": 6000, "currency": "LKR", "days": 0}],
-                 alerts=["Sony WH-1000XM5 dropped to LKR 89,900"],
+                 alerts=["Sony WH-1000XM5 dropped to LKR 89,900"], ari=["whisper: the model isn't loading"],
                  work={"overdue": [{"key": "ACME-12", "title": "Fix checkout"}],
                        "due_today": [{"key": "ACME-14", "title": "Send the invoice"}],
                        "focus": [{"key": "ACME-9", "title": "Checkout redesign"}]})
     rows = ib.card_rows(data, at(8))
-    assert [r.get("text") or r["head"] for r in rows] == [
-        "2 lab warnings · D: has 6% free", "Rent due tomorrow", "Netflix due in 3 days",
-        "Sony WH-1000XM5 dropped to LKR 89,900", "Overdue · Fix checkout", "Today", "Send the invoice",
-        "Checkout redesign"]
-    assert rows[1]["right"] == "LKR 45,000" and rows[4]["right"] == "ACME-12" and rows[6]["right"] == "due today"
-    assert "Nothing needs you" not in [r.get("text") for r in rows]
+    assert texts(rows) == [
+        "Needs you", "2 lab warnings · D: has 6% free", "Rent due tomorrow", "Netflix due in 3 days",
+        "Sony WH-1000XM5 dropped to LKR 89,900", "whisper: the model isn't loading", "Overdue · Fix checkout",
+        "Today", "Send the invoice", "Checkout redesign"]
+    assert rows[2]["right"] == "LKR 45,000" and rows[6]["right"] == "ACME-12" and rows[8]["right"] == "due today"
+    assert [r["icon"] for r in rows[1:7]] == ["dns", "receipt_long", "receipt_long", "sell", "auto_awesome",
+                                              "schedule"]
+
+
+def test_the_card_says_welcome_back_at_the_first_sit_down():
+    assert ib.title(at(8), "Sas", True) == "Welcome back, Sas"
+    assert ib.title(at(8), "", True) == "Welcome back"
+    assert ib.title(at(15), "Sas", False) == "Good afternoon, Sas"  # opened again from the Ari page
+
+
+def test_the_rain_bars_only_when_rain_is_likely():
+    assert ib.show_strip([(9, 10), (14, 45)]) and not ib.show_strip([(9, 10), (14, 39)]) and not ib.show_strip([])
 
 
 def test_greet_marks_the_day_and_says_it_only_when_asked(tmp_path):
@@ -277,19 +293,17 @@ def test_greet_marks_the_day_and_says_it_only_when_asked(tmp_path):
         evs = c.get("/events?kinds=brief.greeted,ari.say", headers=W).json()["events"]
         assert [e["kind"] for e in evs] == ["brief.greeted"]
         r = c.post("/brief/greet", json={"speak": True}, headers=W).json()
-        assert r["said"].startswith("Good") and not r["spoken"]  # no listener on the PC: nothing said aloud
+        assert r["said"].startswith("Welcome back") and not r["spoken"]  # no listener on the PC: nothing said aloud
 
 
 def test_a_busy_day_fits_the_card():
     trouble = ib.sample("trouble", at(8))
-    rows = ib.card_rows(trouble, at(8), ib.ROOM)
-    assert len(rows) == ib.ROOM
-    assert [r.get("text") or r["head"] for r in rows] == [
-        "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy", "4 more need you", "Today",
-        "3 things today"]
-    roomy = ib.card_rows(trouble, at(8), ib.ROOM + 2)  # no rain strip: two more rows
-    assert [r.get("text") or r["head"] for r in roomy] == [
-        "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy", "D: has 6% free",
-        "Rent due tomorrow", "2 more need you", "Today", "3 things today"]
+    rows = ib.card_rows(trouble, at(8), 9)
+    assert len(rows) == 9
+    assert texts(rows) == ["Needs you", "3 waiting for you", "Backup failed", "1 thing failed overnight · vault.tidy",
+                           "5 more", "Today", "Dentist appointment", "Call Kasun about the trip", "Send the invoice"]
+    assert rows[0]["count"] == 8 and rows[5]["count"] == 3  # the headings still count them all
+    tight = ib.card_rows(trouble, at(8), 5)
+    assert len(tight) <= 6 and texts(tight)[0] == "Needs you" and "Today" in texts(tight)
     normal = ib.sample("normal", at(8))
-    assert len(ib.card_rows(normal, at(8), ib.ROOM)) == ib.ROOM  # a calm day's plan fits whole
+    assert len(ib.card_rows(normal, at(8), 9)) == 7  # a calm day's tasks fit whole

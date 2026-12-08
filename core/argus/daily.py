@@ -254,6 +254,39 @@ def watcher_alerts(conn: sqlite3.Connection, now: float) -> list[str]:
     return out
 
 
+def ari_needs(conn: sqlite3.Connection, now: float) -> list[str]:
+    """What Ari itself has that needs you: the important messages (high or urgent) that reached the phone since you
+    were last greeted (at most a day back), and what is broken in Ari's daily health check. Approvals, watcher
+    alerts, Tracker's overdue issues and the brief's own notes are said elsewhere, so they are left out here."""
+    out: list[str] = []
+    r = conn.execute("SELECT data FROM events WHERE kind = 'ari.health' AND at >= ? ORDER BY at DESC LIMIT 1",
+                     (now - 26 * 3600,)).fetchone()
+    try:
+        health = json.loads(r[0]) if r and r[0] else {}
+    except ValueError:
+        health = {}
+    if isinstance(health, dict) and health.get("ok") is False:
+        out += [f"{c.get('name')}: {c.get('detail')}" for c in health.get("checks") or []
+                if isinstance(c, dict) and c.get("level") == "bad"][:2]
+    since = max(last_greeted(conn) or 0, now - 86400)
+    rows = conn.execute("SELECT o.payload FROM outbox o LEFT JOIN jobs j ON j.id = o.job_id"
+                        " WHERE o.kind IN ('phone', 'ntfy') AND o.created_at >= ?"
+                        " AND COALESCE(o.dedupe_key, '') NOT LIKE 'approval:%'"
+                        " AND COALESCE(o.dedupe_key, '') NOT LIKE 'greet:%'"
+                        " AND COALESCE(o.dedupe_key, '') NOT LIKE 'brief:%'"
+                        " AND COALESCE(j.plugin, '') NOT IN ('watchers', 'tracker') ORDER BY o.created_at",
+                        (since,)).fetchall()
+    for (payload,) in rows:
+        try:
+            msg = json.loads(payload) or {}
+        except ValueError:
+            continue
+        title = str(msg.get("title") or "").strip()
+        if int(msg.get("priority") or 3) >= 4 and title and title not in out:
+            out.append(title)
+    return out
+
+
 def work_today(conn: sqlite3.Connection, now: float) -> dict[str, list[dict[str, Any]]]:
     """Tracker, from its `check` run today: {overdue, due_today, focus} as [{key, title}]. Overdue ones need you;
     due today and the rest of the focus list (in progress, urgent) are today's plan. Each issue is in one list."""
@@ -289,13 +322,13 @@ def brief_parts(conn: sqlite3.Connection, now: float, *, last_backup: dict | Non
             "dead": sorted({_name(r) for r in dead}), "dead_n": len(dead),
             "backup": {k: b.get(k) for k in ("ok", "at", "problem")} if b else None,
             "lab": lab, "bills": bills_soon(conn, now), "alerts": watcher_alerts(conn, now),
-            "work": work_today(conn, now)}
+            "ari": ari_needs(conn, now), "work": work_today(conn, now)}
 
 
 def needs_you(p: dict[str, Any]) -> bool:
     w = p.get("work") or {}
     return bool(p.get("waiting") or p.get("backup") or p.get("dead_n") or p.get("lab") or p.get("bills")
-                or p.get("alerts") or w.get("overdue"))
+                or p.get("alerts") or p.get("ari") or w.get("overdue"))
 
 
 def money(amount: Any, currency: str) -> str:
@@ -383,6 +416,8 @@ def attention_lines(p: dict[str, Any]) -> list[str]:
                    + ("…" if len(p["bills"]) > 3 else "") + ".")
     if p.get("alerts"):
         out.append("Watchers: " + "; ".join(p["alerts"][:3]) + ("…" if len(p["alerts"]) > 3 else "") + ".")
+    if p.get("ari"):
+        out.append("Ari: " + "; ".join(p["ari"][:3]) + ("…" if len(p["ari"]) > 3 else "") + ".")
     over = (p.get("work") or {}).get("overdue") or []
     if over:
         out.append("Overdue: " + "; ".join(f"{x['key']} {x['title']}".strip() for x in over[:3])
@@ -399,13 +434,15 @@ def _count(n: int, one: str, many: str) -> str:
     return f"{_num(n)} {one if n == 1 else many}"
 
 
-def say_brief(p: dict[str, Any], now: float, call_me: str = "", amounts: bool = True) -> str:
+def say_brief(p: dict[str, Any], now: float, call_me: str = "", amounts: bool = True, welcome: bool = False) -> str:
     """The brief as Ari says it (on "good morning", and when the island greets you at the first sit-down of the
     day): short sentences, about 20 seconds. The weather, then only what needs you (one or two named, a count for
     the rest), then today's plan. Facts and wording are from code; money is said, never acted on. `amounts` off
-    (the "good morning" chat turn, which a later turn may send to Claude): bills by name and day only."""
+    (the "good morning" chat turn, which a later turn may send to Claude): bills by name and day only. `welcome`:
+    the first sit-down of the day, "Welcome back, Sas"."""
     d = datetime.fromtimestamp(now)
-    hello = "Good morning" if d.hour < 12 else "Good afternoon" if d.hour < 18 else "Good evening"
+    hour = "Good morning" if d.hour < 12 else "Good afternoon" if d.hour < 18 else "Good evening"
+    hello = "Welcome back" if welcome else hour
     out = [f"{hello}{', ' + call_me if call_me else ''}. It's {clock(d.hour, d.minute)}."]
     if p["weather"]:
         out.append(p["weather"])
@@ -428,6 +465,10 @@ def say_brief(p: dict[str, Any], now: float, call_me: str = "", amounts: bool = 
     alerts = p.get("alerts") or []
     if alerts:
         out.append(("A watcher went off: " if len(alerts) == 1 else "Watchers went off: ") + _more(alerts, 2) + ".")
+    ari = p.get("ari") or []
+    if ari:
+        out.append(("Ari has something for you: " if len(ari) == 1 else "Ari has a few things for you: ")
+                   + _more(ari, 2) + ".")
     over = (p.get("work") or {}).get("overdue") or []
     if over:
         out.append("Overdue: " + _more([x["title"] for x in over], 2) + ".")
@@ -440,7 +481,7 @@ def say_brief(p: dict[str, Any], now: float, call_me: str = "", amounts: bool = 
     w = p.get("work") or {}
     work = [f"{x['title']}, due today" for x in w.get("due_today") or []] + [x["title"] for x in w.get("focus") or []]
     if work:
-        out.append("For work: " + _more(work, 2) + ".")
+        out.append(("Your tasks: " if welcome else "For work: ") + _more(work, 2) + ".")
     return " ".join(out)
 
 

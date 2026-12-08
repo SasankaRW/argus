@@ -81,7 +81,8 @@ IDLE = (46, 5)        # the floating pill, at rest
 HOVER = (126, 22)     # joined to the edge: the pill Ari's mark sits in
 DETAILS_W = 336
 MAX_W = 430
-MAX_H = 380
+MAX_H = 470  # the tallest the island opens (the daily greeting card; other pages are shorter)
+STRIP_H = 62  # the rain bars on the brief card, with their hour labels
 W, H = MAX_W + 2 * 30 + 2 * MARGIN, MAX_H + MARGIN  # the window (room for the widest shoulders)
 
 FOLLOW_S = 10.0  # how long Ari listens for a follow-up after answering (ari.talk_idle_s)
@@ -864,6 +865,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             bus.flash.connect(self.on_flash)
             bus.live.connect(self.on_live)
             self.card = False  # the morning brief card is on show (inside the opened island)
+            self.welcome = False  # it opened by itself at the first sit-down of the day
             self.brief: dict | None = None  # GET /brief/today
             self.brief_row: bool | None = None  # --preview: force the "Morning brief" row on or off
             self.shown_day = ib.load_shown()
@@ -1177,6 +1179,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
 
         def open_card(self, data: dict, auto: bool) -> None:
             self.brief, self.card, self.details = data, True, True
+            self.welcome = auto  # the first sit-down of the day: "Welcome back"
             self.leave.stop()
             self.away.start()
             if auto and not self.hover:  # closes itself unless the pointer comes in (once in, it stays)
@@ -1196,55 +1199,89 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             threading.Thread(target=go, daemon=True).start()
 
         def draw_brief(self, qp: Any, x0: float, x1: float, y: float) -> float:
-            """The card: a greeting and the date, today's weather on the right, the rows (the island's row
-            style), then "Read it to me" and "Done"."""
+            """The card: "Welcome back, Sas" (or the hour's greeting) with the date and time, today's weather on the
+            right, the rain (bars only when it is likely), then two sections: "Needs you" on the tertiary tone and
+            "Today" (your tasks) on a card, each row with its icon; a calm green line when nothing needs you. Then
+            "Read it to me" and "Done"."""
             data = self.brief or {}
             now = datetime.fromtimestamp(self.now())
+            icon, temp, under = ib.weather_line(data.get("weather"))
+            tw = QFontMetrics(F_TITLE).horizontalAdvance(temp) if icon else 0
             qp.setFont(F_TITLE)
             qp.setPen(ink())
-            qp.drawText(QRectF(x0, y, 170, 24), Qt.AlignmentFlag.AlignVCenter, ib.hello(now))
+            name = str(data.get("name") or "")
+            head = QFontMetrics(F_TITLE).elidedText(ib.title(now, name, self.welcome), Qt.TextElideMode.ElideRight,
+                                                    int(x1 - x0 - tw - 30))
+            qp.drawText(QRectF(x0, y, x1 - x0 - tw - 26, 24), Qt.AlignmentFlag.AlignVCenter, head)
             qp.setFont(F_SMALL)
             qp.setPen(ink(DIM))
-            qp.drawText(QRectF(x0, y + 24, 170, 18), Qt.AlignmentFlag.AlignVCenter, now.strftime("%A %d %B"))
-            icon, temp, under = ib.weather_line(data.get("weather"))
+            uw = QFontMetrics(F_SMALL).horizontalAdvance(under) + 6 if icon else 0
+            qp.drawText(QRectF(x0, y + 24, x1 - x0 - uw, 18), Qt.AlignmentFlag.AlignVCenter,
+                        QFontMetrics(F_SMALL).elidedText(f"{now:%a} {now.day} {now:%b} · "
+                                                         f"{ib._hm(now.strftime('%H:%M'))}",
+                                                         Qt.TextElideMode.ElideRight, int(x1 - x0 - uw)))
             if icon:
                 qp.setFont(F_TITLE)
-                tw = QFontMetrics(F_TITLE).horizontalAdvance(temp)
                 qp.setPen(ink())
                 qp.drawText(QRectF(x1 - tw - 2, y, tw + 2, 24), Qt.AlignmentFlag.AlignVCenter, temp)
                 self.symbol(qp, icon, x1 - tw - 18, y + 12, 22, QColor(ACCENT), filled=True)
                 qp.setFont(F_SMALL)
                 qp.setPen(ink(DIM))
-                qp.drawText(QRectF(x0 + 150, y + 24, x1 - x0 - 150, 18), RIGHT_MID, under)
-            y += 54
-            head, strip = ib.outlook(data)
-            if head:  # when it rains, in words, then the hours as bars
-                qp.setFont(F_TEXT)
-                qp.setPen(ink())
-                box = QRectF(x0, y, x1 - x0, 40)
-                used = qp.boundingRect(box, int(Qt.TextFlag.TextWordWrap), head)
-                qp.drawText(QRectF(x0, y, x1 - x0, used.height()),
-                            int(Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap), head)
-                y += used.height() + 8
-            if strip:
-                y = self.draw_rain_strip(qp, x0, x1, y, strip) + 10
-            for r in ib.card_rows(data, now, ib.ROOM if strip or head else ib.ROOM + 2):
-                if "head" in r:  # a small heading over the rows that follow
-                    qp.setFont(F_SMALL)
-                    qp.setPen(ink(DIM))
-                    qp.drawText(QRectF(x0, y + 4, x1 - x0, 18), Qt.AlignmentFlag.AlignVCenter, r["head"])
-                    y += 24
-                    continue
-                key = r["action"]
-                if key:
-                    rect = QRectF(x0 - 8, y, x1 - x0 + 16, 30)
-                    self.buttons.append((rect, key))
-                    if self.hot == key:
-                        qp.setPen(Qt.PenStyle.NoPen)
-                        qp.setBrush(ink(0.06))
-                        qp.drawRoundedRect(rect, 10, 10)
-                y = self.line(qp, x0, x1, y, r["dot"], r["text"], r["right"], hot=key is not None and self.hot == key)
-            y += 12
+                qp.drawText(QRectF(x1 - uw, y + 24, uw, 18), RIGHT_MID, under)
+            y += 52
+            rain, strip = ib.outlook(data)
+            if rain:  # when it rains, in words; the hours as bars only when rain is likely
+                qp.setFont(F_SMALL)
+                qp.setPen(ink(0.8))
+                qp.drawText(QRectF(x0, y, x1 - x0, 18), Qt.AlignmentFlag.AlignVCenter,
+                            QFontMetrics(F_SMALL).elidedText(rain, Qt.TextElideMode.ElideRight, int(x1 - x0)))
+                y += 24
+            full = ib.card_rows(data, now)
+            sections = len({r["group"] for r in full})
+            need = sum(26 if "head" in r else 30 for r in full) + 20 * sections
+
+            def room_at(top: float) -> int:  # rows that fit between `top` and the buttons
+                return max(3, int((MAX_H - top - 50 - 20 * sections) // 30))
+
+            if strip and ib.show_strip(strip) and y + STRIP_H + need + 50 <= MAX_H:  # tasks before the bars
+                y = self.draw_rain_strip(qp, x0, x1, y, strip) + 6
+            rows = ib.card_rows(data, now, room_at(y))
+            i = 0
+            while i < len(rows):  # one section at a time: its tone behind, then its rows
+                group = rows[i]["group"]
+                j = i
+                while j < len(rows) and rows[j]["group"] == group:
+                    j += 1
+                part = rows[i:j]
+                h = sum(26 if "head" in r else 30 for r in part) + 12
+                bg = {"needs": ib.NEEDS_BG, "today": ib.TODAY_BG, "calm": ib.CALM_BG}[group]
+                qp.setPen(Qt.PenStyle.NoPen)
+                qp.setBrush(QColor(bg))
+                box = QRectF(x0 - 6, y, x1 - x0 + 12, h)
+                qp.drawRoundedRect(box, 20 if group != "calm" else h / 2, 20 if group != "calm" else h / 2)
+                yy = y + 6
+                for r in part:
+                    if "head" in r:
+                        qp.setFont(F_CHIP)
+                        qp.setPen(QColor(ib.NEEDS_INK) if group == "needs" else ink(DIM))
+                        qp.drawText(QRectF(x0 + 8, yy + 2, x1 - x0 - 16, 22), Qt.AlignmentFlag.AlignVCenter,
+                                    r["head"])
+                        qp.setPen(ink(DIM))
+                        qp.drawText(QRectF(x0 + 8, yy + 2, x1 - x0 - 16, 22), RIGHT_MID, str(r.get("count") or ""))
+                        yy += 26
+                        continue
+                    key = r["action"]
+                    if key:
+                        rect = QRectF(x0 - 2, yy, x1 - x0 + 4, 30)
+                        self.buttons.append((rect, key))
+                        if self.hot == key:  # the M3 state layer
+                            qp.setPen(Qt.PenStyle.NoPen)
+                            qp.setBrush(ink(0.08))
+                            qp.drawRoundedRect(rect, 14, 14)
+                    yy = self.draw_brief_row(qp, x0 + 8, x1 - 8, yy, r, hot=key is not None and self.hot == key)
+                y += h + 8
+                i = j
+            y += 4
             done = QRectF(x1 - 84, y, 84, 38)
             read = QRectF(x0, y, done.x() - 8 - x0, 38)
             for rect, key, fill, fg in ((read, "brief:read", ACCENT, ON_ACCENT), (done, "brief:done", KEY, None)):
@@ -1264,6 +1301,26 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                     qp.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Done")
                 self.buttons.append((rect, key))
             return y + 38 + 8
+
+        def draw_brief_row(self, qp: Any, x0: float, x1: float, y: float, r: dict, hot: bool = False) -> float:
+            """One row of the card: its icon in the row's tone, the text, and the time, amount or key (or a
+            chevron) on the right."""
+            cy = y + 15
+            self.symbol(qp, r["icon"], x0 + 8, cy, 18, QColor(r["dot"]), filled=r["group"] == "calm")
+            qp.setFont(F_VALUE)
+            right = r.get("right") or ""
+            if right == "›":
+                rw = 22
+                self.symbol(qp, "chevron_right", x1 - 9, cy, 18, ink(0.8 if hot else 0.5))
+            else:
+                rw = QFontMetrics(F_VALUE).horizontalAdvance(right) + 4
+                qp.setPen(ink(0.85 if hot else DIM))
+                qp.drawText(QRectF(x1 - rw, y, rw, 30), RIGHT_MID, right)
+            qp.setFont(F_TEXT)
+            qp.setPen(QColor(ib.CALM_INK) if r["group"] == "calm" else ink())
+            text = QFontMetrics(F_TEXT).elidedText(r["text"], Qt.TextElideMode.ElideRight, int(x1 - x0 - 30 - rw - 8))
+            qp.drawText(QRectF(x0 + 26, y, x1 - x0 - 26 - rw, 30), Qt.AlignmentFlag.AlignVCenter, text)
+            return y + 30
 
         def draw_rain_strip(self, qp: Any, x0: float, x1: float, y: float, strip: list[tuple[int, int]]) -> float:
             """The chance of rain for each hour, 6 am to 11 pm, as thin bars (the island's tones: accent when it
@@ -3081,6 +3138,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             island.priv = {"mic": ["Discord"], "camera": ["WindowsCamera"]}
         if args.brief and args.brief != "row":
             island.brief, island.card, island.details = ib.sample(args.brief, datetime.now()), True, True
+            island.welcome = True
         if args.brief == "row":
             island.brief_row = True
         if args.details or args.brief == "row":

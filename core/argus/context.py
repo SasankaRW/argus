@@ -450,7 +450,7 @@ class Argus:
         now = time.time()
         parts = await self.store.read(lambda c: brief_parts(c, now, **inputs))
         return {"day": datetime.fromtimestamp(now).strftime("%Y-%m-%d"), "at": now, "parts": parts,
-                "weather": weather, "greet": self.cfg.brief.greet_on_login}
+                "weather": weather, "greet": self.cfg.brief.greet_on_login, "name": self.cfg.ari.call_me.strip()}
 
     async def _brief_inputs(self) -> dict:
         return {"last_backup": self.last_backup, "weather": await self.weather_line()}
@@ -472,19 +472,19 @@ class Argus:
         self.outbox.poke()
         return out
 
-    async def spoken_brief(self, amounts: bool = False) -> str:
+    async def spoken_brief(self, amounts: bool = False, welcome: bool = False) -> str:
         """The brief as Ari says it ("good morning"). Without `amounts` by default: that answer is kept as a chat
         turn, and Cashly's money must never reach Claude with a later turn's history."""
         inputs = await self._brief_inputs()
         now = time.time()
         parts = await self.store.read(lambda c: brief_parts(c, now, **inputs))
-        return say_brief(parts, now, self.cfg.ari.call_me.strip(), amounts)
+        return say_brief(parts, now, self.cfg.ari.call_me.strip(), amounts, welcome)
 
     async def greet(self, speak: bool, source: str = "island") -> dict:
         """The island greeted you (the first sit-down of the day; it shows the card): kept as a `brief.greeted`
         event, so the phone's fallback note isn't sent and watcher alerts count from here. With `speak` (greet_on_login
         on, not in a call or a game) the PC's listener says the brief aloud; "Ari, skip" stops it."""
-        said = await self.spoken_brief(amounts=True) if speak else ""  # said aloud only, not kept as a chat turn
+        said = await self.spoken_brief(amounts=True, welcome=True) if speak else ""  # aloud only, not a chat turn
         listening = time.time() - self.listener_seen() < 75
 
         def fn(conn):

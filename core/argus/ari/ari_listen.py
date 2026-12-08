@@ -561,6 +561,7 @@ def live(cfg, client: AriClient, wake_t: Callable, cmd_t: Callable, device,
             says = [e for e in evs if e.get("kind") == "ari.say"]
             if says and not paused() and not MIC["busy"]:  # the island's "Read it to me": the morning brief, aloud
                 player.add(vl.sentences(str((says[-1].get("data") or {}).get("text") or "")))
+                keeper.items.clear()  # the brief already told what was kept: no "While you were away" after it
             for e in (e for e in evs if e.get("kind") == "ari.notice"):  # kept until Ari may say it
                 d = e.get("data") or {}
                 keeper.add(str(d.get("title") or ""), str(d.get("text") or ""), time.time())
