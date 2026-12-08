@@ -1,0 +1,25 @@
+id: worklog
+name: Work log
+version: 1.0.0
+kind: workflow
+argus_api: ">=1.0 <2.0"
+description: 'Your Claude Code work log in Notion goes into your diary: every hour, new Session entries are added to their day (Ari writes the day again with them, your own words stay) and marked Synced in Notion. Code notes stay in Notion.'
+runs_on: desktop
+
+triggers:
+  - schedule: {workflow: sync, cron: "40 * * * *"}   # hourly: the sessions Claude Code logged go into the diary
+  - manual: {workflow: sync, label: Copy my work log into the diary now}
+
+workflows: [sync]
+
+permissions:
+  files: {read: [], write: [], delete: none}
+  models: []
+  network: [api.notion.com]
+  secrets: [NOTION_TOKEN]    # a Notion internal integration's secret, in Argus's .env; share the Work log with it
+
+config:
+  database: {type: text, default: "", label: "The Work log database in Notion: its link or id (share it with your Argus integration first)"}
+
+helios:
+  node: {label: Work log, group: assistant}
