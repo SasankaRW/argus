@@ -206,12 +206,15 @@ def offered(tools: dict[str, dict], text: str, history: list[dict], about: str =
     chat just was). Fewer tools is also a shorter prompt, so a faster first step. `about` is the thread's words
     (its topic, app and task), so a follow-up like "louder" keeps the tools of what is going on."""
     recent = " ".join(str(h.get("text") or "") for h in history[-2:]) + (" " + about if about else "")
+    on_phone = bool(ON_PHONE.search(text))
     ok = {n: t for n, t in tools.items()
-          if n not in SCREEN_TOOLS or SCREEN_TOOLS[n].search(text)
-          or (SCREEN_TOOLS[n] is not TYPING and SCREEN_TOOLS[n].search(recent))}  # typing: only when asked now
+          if (n not in SCREEN_TOOLS or SCREEN_TOOLS[n].search(text)
+              or (SCREEN_TOOLS[n] is not TYPING and SCREEN_TOOLS[n].search(recent)))  # typing: only when asked now
+          and not (on_phone and n in PC_ONLY | {"look_at_screen"})}  # "skip this song on my phone": the phone's
     return closest(ok, f"{text} {recent}", sims=sims, app=about) if len(ok) > MANY else ok
 
 
+ON_PHONE = re.compile(r"\b(?:phone|mobile)\b", re.I)
 PC_ONLY = {"set_volume", "media_control", "open_app", "close_app", "list_apps", "take_screenshot", "lock_pc",
            "pc_status", "switch_to_window", "show_desktop", "type_text", "press_keys", "open_website", "open_file"}
 MANY = 24  # more tools than this and a small local model picks badly: offer the ones that fit the message
@@ -224,7 +227,8 @@ _ALSO = {"flashlight": "torch", "light": "torch", "loud": "volume", "quiet": "vo
          "pdf": "pdf", "photo": "image", "picture": "image", "remind": "schedule", "server": "lab",
          "homelab": "lab", "hear": "play", "listen": "play", "beat": "music", "tune": "music",
          "afford": "money", "spend": "money", "spent": "money", "cost": "money", "budget": "money",
-         "payday": "money", "bill": "money", "salary": "money"}
+         "payday": "money", "bill": "money", "salary": "money", "join": "merge", "combine": "merge",
+         "clock": "timer", "stopwatch": "timer"}
 
 
 def _words(x: str) -> set[str]:
@@ -283,8 +287,9 @@ def closest(tools: dict[str, dict], text: str, keep: int = 14, sims: dict[str, f
 OPEN_APP = re.compile(r"^\W*(?:please\s+)?(?:open|launch|start)\s+(?:up\s+)?(?:the\s+)?(?P<app>[a-z][\w+ -]{1,28}?)"
                       r"(?:\s+app)?(?:\s+(?:for me|please))?\W*$", re.I)
 NOT_APP = re.compile(r"^(?:a|an|my|some)\b|\b(?:file|folder|document|page|site|website|link|it|that|this|them|routine|"
-                     r"tab|timer|music|playlist|song|recording|backup|job|over|again|"
-                     r"one|ones|first|second|last)\b|[./\\:]", re.I)  # "open the october one" is a file
+                     r"tab|timer|music|playlist|song|recording|backup|job|over|again|clock|stopwatch|night|mode|"
+                     r"one|ones|first|second|last)\b|[./\\:]|\b[a-z]+-\d+\b", re.I)  # "open the october one" is
+# a file; "start the clock on ACME-7" is Tracker's timer; "start movie night" / "work mode" are routines
 
 
 WHATSAPP = re.compile(r"^\W*(?:please\s+)?(?:(?:send|text|message|whatsapp)\s+)?(?P<to>[A-Z][\w']{1,20})\s+"
@@ -526,8 +531,8 @@ def move_window(text: str) -> tuple[str, str] | None:
     return tool, name
 
 
-FILL_FORM = re.compile(_PLEASE + r"(?:fill|complete) (?:in |out )?(?:this|the|that|my) (?:form|application|page)"
-                       r"(?: for me)?(?:,? please)?\W*$", re.I)
+FILL_FORM = re.compile(_PLEASE + r"(?:(?:fill|complete) (?:in |out )?(?:this|the|that|my) (?:form|application|page)|"
+                       r"fill (?:this|it) (?:in|out))(?: for me)?(?:,? please)?\W*$", re.I)
 SPOTIFY = re.compile(_PLEASE + r"(?:(?:open spotify and )?(?:play|put on)\s+(?P<q>.+?)\s+(?:on|in|from) spotify|"
                      r"(?:open spotify and |on spotify,? )(?:play|put on)\s+(?P<q2>.+?))(?:,? please)?\W*$", re.I)
 GOOGLE = re.compile(_PLEASE + r"(?:google|(?:open|do|run) (?:a )?(?:google |web |browser )?search (?:for |on |about )?|"
@@ -731,7 +736,7 @@ def straight_to(tools: dict[str, dict], text: str) -> tuple[str, dict] | None:
     for tool, rx in STATUS_TOOLS:
         if tool in tools and rx.match(text):
             return tool, {}
-    if "look_at_screen" in tools and SCREEN.search(text):
+    if "look_at_screen" in tools and SCREEN.search(text) and not ON_PHONE.search(text):
         return "look_at_screen", {"question": text}
     if "summarise_clipboard" in tools and CLIPBOARD.search(text):
         return "summarise_clipboard", {"how": text}
