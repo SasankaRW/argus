@@ -8,7 +8,7 @@ import pytest
 
 LINUX = Path(__file__).resolve().parents[1] / "deploy" / "linux"
 SCRIPTS = ["install.sh", "install-arch.sh", "tracker-arch.sh", "argus-update.sh", "auto-update.sh",
-           "console-setup.sh"]
+           "console-setup.sh", "lifehub-link.sh"]
 
 
 @pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None,
@@ -85,3 +85,15 @@ def test_every_waiting_step_of_the_update_has_a_time_limit():
     assert "trap on_term TERM" in upd and "reset_done=1" in upd
     unit = (LINUX / "argus-update.service").read_text()
     assert "TimeoutStartSec=15min" in unit  # 120 + 180 + 360 + 120 + restart + 30 s of health checks fit inside
+
+
+def test_life_hub_link_keeps_argus_to_docker_and_never_prints_the_token():
+    text = (LINUX / "lifehub-link.sh").read_text()
+    assert "ufw allow from 172.16.0.0/12 to any port" in text  # only Docker's networks
+    assert 'ufw deny "$PORT"/tcp' in text  # everything else from outside stays out
+    stop = text.split("ufw isn't active")[1].splitlines()
+    assert stop[1].strip() == "exit 1"  # never 0.0.0.0 without the firewall
+    for line in text.splitlines():
+        if line.lstrip().startswith(("echo", "printf")) and "$token" in line:
+            assert "$env" in line or ">>" in line or "printf 'ARGUS_URL" in line  # only into the .env file
+    assert "set -euo pipefail" in text
