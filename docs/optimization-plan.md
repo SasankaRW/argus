@@ -3,6 +3,11 @@
 Written 2026-11-01 from a look at the live Argus (v0.7.0): jobs, dead letters, schedules, backups and the
 `argus` / `worker-laptop` logs. Week numbers: 3,738 jobs, 14 dead, about 26 minutes saved.
 
+> **Status, checked 2026-12-10 against the code.** Phase 0 is done (see the notes at the end). Phase 1.1 is not: the plugins
+> still raise `PermanentError` when Life Hub or Tracker isn't answering. Phase 2 is not: `fixer.scan` and `fixer.ask`
+> still run every 2 minutes. Phases 1.2 to 1.4 and 3 were not re-checked. This is an open plan, so it stays here until it
+> is finished or moved to Claude Docs.
+
 Order: Phase 0 is config only, so do it first. Phase 1 fixes failures. Phase 2 cuts wasted work. Phase 3 is quality.
 
 ---

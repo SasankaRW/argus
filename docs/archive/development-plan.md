@@ -1,5 +1,7 @@
 # Argus Development Plan
 
+> **Archived 2026-12-10.** Milestones M0 to M3 and the move to the laptop (MD) are done. The open items from its Grow list are in [../roadmap.md](../roadmap.md). Today's design is in [../architecture.md](../architecture.md). Kept as a record; it is no longer updated.
+
 Sep 28, 2026 · @Sasanka
 
 **Version 1.2** · the working tracker · history at the end · all versions in the Argus Docs Index
