@@ -87,7 +87,8 @@ def findings(report: dict, machine: str, rules: list[dict] | None = None) -> lis
         if rule is None:
             continue
         fill = {"where": WHERE.get(w["where"], w["where"]), "port": port, "program": program}
-        out.append({"id": f"{machine}:{proto}:{port}", "rule": rule["id"], "machine": machine,
+        out.append({"id": f"{machine}:{proto}:{port}", "key": f"{machine}:{rule['id']}:{proto}:{port}",
+                    "rule": rule["id"], "machine": machine,
                     "severity": rule["severity"], "title": str(rule["title"]).format(**fill),
                     "why": str(rule.get("why") or "").strip(), "fix_hint": str(rule.get("fix") or "").strip(),
                     "evidence": {"port": port, "proto": proto, "addr": w["l"].get("addr"), "program": program,
@@ -95,7 +96,8 @@ def findings(report: dict, machine: str, rules: list[dict] | None = None) -> lis
     fw = report.get("firewall") or {}
     if fw.get("enabled") is False:
         off = [p for p, on in (fw.get("profiles") or {}).items() if not on] or [fw.get("source") or "firewall"]
-        out.append({"id": f"{machine}:firewall", "rule": "firewall-off", "machine": machine, "severity": "high",
+        out.append({"id": f"{machine}:firewall", "key": f"{machine}:firewall-off", "rule": "firewall-off",
+                    "machine": machine, "severity": "high",
                     "title": f"The firewall is off ({', '.join(off)})",
                     "why": "With the firewall off, every listening port above is reachable from the networks it "
                            "listens on.",

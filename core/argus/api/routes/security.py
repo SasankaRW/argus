@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from ...security import audit, risk, selfcheck, store
+from ...config import PRIORITY_BATCH
+from ...security import audit, findings, risk, selfcheck, store
+from ...tools import Tool
 from ...worker.runner import network_hosts
 from ._deps import Deps
+
+log = logging.getLogger("argus.security")
 
 # where Argus's own programs live on its machines (the self-check tells Argus from other Python apps by this)
 ARGUS_HOMES = (str(Path(__file__).resolve().parents[4]), "/opt/argus", "C:/ProgramData/Argus")
@@ -41,8 +46,26 @@ def build_router(deps: Deps) -> APIRouter:
             report = store.check(body.report)
         except store.BadReport as e:
             raise HTTPException(status_code=400, detail=str(e)) from None
-        await argus.store.write(lambda c: store.save(c, worker, report))
+
+        def keep(c) -> None:
+            now = time.time()
+            store.save(c, worker, report, now)
+            findings.sync_report(c, worker, report, now, link=argus.cfg.approvals.public_url or "",
+                                 enqueue=lambda f: explain_later(c, now, f))
+
+        await argus.store.write(keep)
         return {"ok": True}
+
+    def explain_later(conn, now: float, f: dict) -> None:
+        """A job for the local model to explain a new finding. If it can't be queued, the rule's text is shown."""
+        try:
+            argus.jobs.enqueue_in(
+                conn, now, "security", "explain",
+                {k: f.get(k) for k in ("key", "title", "why", "fix_hint", "evidence")},
+                needs=list(argus.cfg.models.needs), priority=PRIORITY_BATCH, dedupe_key=f"security-explain:{f['key']}",
+                max_attempts=1, source="security")
+        except Exception as e:  # noqa: BLE001 - the explanation is a nicety: the finding and its alert stand
+            log.warning("finding explanation not queued", extra={"error": str(e)[:200]})
 
     async def plugin_summary(days: int) -> list[dict]:
         since = time.time() - days * 86400
@@ -53,13 +76,46 @@ def build_router(deps: Deps) -> APIRouter:
         return audit.summarise(rows, allowed)
 
     @router.get("/security/findings", dependencies=guarded)
-    async def security_findings() -> dict:
-        """The Argus self-check first, then every finding on every machine, most serious first."""
+    async def security_findings(state: str = Query("open", pattern="^(open|gone|dismissed|all)$")) -> dict:
+        """The Argus self-check first, then the findings (open ones unless `state` says otherwise), most serious
+        first. Each has its state, when it was first and last seen, and a plain explanation and fix."""
         reports = await argus.store.read(lambda c: store.latest(c))
         plugins = await plugin_summary(7)
+        states = findings.STATES if state == "all" else (state,)
         return {"selfcheck": selfcheck.run(reports, argus.cfg.server.port, plugins, homes=ARGUS_HOMES),
-                "findings": risk.all_findings(reports),
+                "findings": await argus.store.read(lambda c: findings.listing(c, states)),
                 "machines": await argus.store.read(lambda c: store.machines(c))}
+
+    @router.post("/security/findings/{key}/dismiss", dependencies=guarded)
+    async def security_dismiss(key: str) -> dict:
+        """Hide a finding you have looked at. It stays dismissed even if it is seen again."""
+        def fn(c) -> bool | None:
+            if not findings.exists(c, key):
+                return None
+            findings.dismiss(c, key, time.time())
+            return True
+
+        if await argus.store.write(fn) is None:
+            raise HTTPException(status_code=404, detail="no such finding")
+        return {"ok": True}
+
+    async def _keep_explanation(x: dict) -> dict:
+        ok = await argus.store.write(lambda c: findings.keep_explanation(
+            c, str(x["key"]), str(x["explanation"]), str(x["fix"]), time.time()))
+        return {"kept": ok}
+
+    async def _is_network_safe(_x: dict) -> dict:
+        reports = await argus.store.read(lambda c: store.latest(c))
+        checks = selfcheck.run(reports, argus.cfg.server.port, await plugin_summary(7), homes=ARGUS_HOMES)
+        return findings.verdict(reports, checks, await argus.store.read(lambda c: findings.listing(c)))
+
+    deps.tools.builtin["keep_finding_explanation"] = Tool(
+        "keep_finding_explanation", "(Argus Sentry) keep the plain explanation of a security finding",
+        {"key": {"type": "string"}, "explanation": {"type": "string"}, "fix": {"type": "string"}},
+        ["key", "explanation", "fix"], fn=_keep_explanation, for_ari=False, for_mcp=False)
+    deps.tools.builtin["is_my_network_safe"] = Tool(
+        "is_my_network_safe", "Say whether the home network and Argus's machines look safe: the Argus self-check and "
+        "how many serious security findings are open (counts only).", {}, [], fn=_is_network_safe, private=True)
 
     @router.get("/security/ports", dependencies=guarded)
     async def security_ports(machine: str) -> dict:
