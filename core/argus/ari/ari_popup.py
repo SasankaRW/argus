@@ -61,6 +61,17 @@ from .ari_mark import Mark, mark_state
 
 log = logging.getLogger("argus.ari_popup")
 
+
+def boot_time() -> float | None:
+    """When Windows started (psutil), or None when it can't be told."""
+    try:
+        import psutil
+
+        return float(psutil.boot_time())
+    except Exception:  # noqa: BLE001  # boundary: psutil missing or the OS call failed; then only "never greeted" counts
+        return None
+
+
 # What a call to argusd can raise: the connection (OSError covers URLError, HTTPError and timeouts), a body that
 # isn't JSON (ValueError), a response cut short (http.client's own errors, which are not OSErrors).
 _API_ERRORS = (OSError, ValueError, http.client.HTTPException)
@@ -865,20 +876,19 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             bus.flash.connect(self.on_flash)
             bus.live.connect(self.on_live)
             self.card = False  # the morning brief card is on show (inside the opened island)
-            self.welcome = False  # it opened by itself at the first sit-down of the day
+            self.welcome = False  # it opened by itself because you came back to the PC
             self.brief: dict | None = None  # GET /brief/today
             self.brief_row: bool | None = None  # --preview: force the "Morning brief" row on or off
-            self.shown_day = ib.load_shown()
+            self.last_at = ib.load_last()  # when the card last greeted you
+            self.boot_at = boot_time()  # when Windows started: a PC switched on since then is a return
             self.sit = ib.Sit()
             self.fetching = False
             bus.brief.connect(self.on_brief)
             bus.skip.connect(lambda: self.close_details() if self.card else None)
-            self.sitdown = QTimer(self, interval=int(ib.EVERY_S * 1000))  # runs only 05:00-12:00, until shown
+            self.sitdown = QTimer(self, interval=int(ib.EVERY_S * 1000))  # the sit-down check, all the time
             self.sitdown.timeout.connect(self.sit_check)
             self.card_hide = QTimer(self, singleShot=True, interval=int(ib.HIDE_S * 1000))
             self.card_hide.timeout.connect(self.close_details)
-            self.window = QTimer(self, singleShot=True)  # until the window opens again
-            self.window.timeout.connect(self.arm)
             self.page = 0
             self.flip_from: int | None = None  # the page a flip is leaving (drawn sliding out until it's done)
             self.flip_dir, self.flip_t0 = 1, 0.0
@@ -1097,17 +1107,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
         # -------------------------------------------------------------- the morning brief
 
         def arm(self) -> None:
-            """Run the 5 s sit-down check only while it can matter (05:00-12:00, not shown today); otherwise wait
-            for the window to open (looked at again at least every half hour, in case the PC slept)."""
-            wait = ib.seconds_to_watch(datetime.now(), self.shown_day)
-            if wait <= 0:
-                self.window.stop()
-                if not self.sitdown.isActive():
-                    self.sitdown.start()
-            else:
-                self.sitdown.stop()
-                self.sit = ib.Sit(0.0)  # at 05:00 someone already at the PC has not just sat down
-                self.window.start(int(min(wait, 1800) * 1000) + 500)
+            """Start the 5 s sit-down check (it runs all the time: you are greeted whenever you come back)."""
+            if not self.sitdown.isActive():
+                self.sitdown.start()
 
         def blocked(self) -> bool:
             """Game mode, a fullscreen app in front, Ari busy, or the island already open."""
@@ -1123,13 +1125,9 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
         def sit_check(self) -> None:
             from .ari_listen import idle_seconds
 
-            now = datetime.now()
-            if not ib.watching(now, self.shown_day):
-                self.arm()
-                return
             idle = idle_seconds()
-            _, show = ib.decide(self.sit, idle, now, self.shown_day, False)
-            self.sit, show = ib.decide(self.sit, idle, now, self.shown_day, show and self.blocked())
+            _, show = ib.decide(self.sit, idle, self.last_at, self.boot_at, False)
+            self.sit, show = ib.decide(self.sit, idle, self.last_at, self.boot_at, show and self.blocked())
             if show and not self.fetching:
                 self.fetch_brief(True)
 
@@ -1155,14 +1153,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                 if self.blocked():  # something got in the way meanwhile: still owed, shown at the next free look
                     self.sit = ib.Sit(self.sit.prev_idle, True)
                     return
-                self.shown_day = ib.today_key(datetime.now())  # shown once a day, kept across restarts
-                ib.save_shown(self.shown_day)
-                self.arm()
+                self.last_at = time.time()  # kept across restarts: an island restart is not a return
+                ib.save_last(self.last_at)
                 self.greet(bool(data.get("greet")))
             self.open_card(data, auto)
 
         def greet(self, greet_on: bool) -> None:
-            """The first sit-down of the day: tell Argus (no phone fallback today), and have Ari say it aloud
+            """You came back: tell Argus (no phone fallback today), and have Ari say it aloud
             unless you're in a call or a game (then the card alone). The card stays open while Ari talks."""
             def go() -> None:
                 try:
@@ -1179,7 +1176,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
 
         def open_card(self, data: dict, auto: bool) -> None:
             self.brief, self.card, self.details = data, True, True
-            self.welcome = auto  # the first sit-down of the day: "Welcome back"
+            self.welcome = auto  # you came back: "Welcome back"
             self.leave.stop()
             self.away.start()
             if auto and not self.hover:  # closes itself unless the pointer comes in (once in, it stays)
@@ -2085,7 +2082,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
                 self.line(qp, x0, x1, y, ACCENT, "Send the copied link to your phone", "›",
                           hot=self.hot == "cliplink")
                 y += 34
-            if self.brief_row if self.brief_row is not None else ib.row_open(datetime.now(), self.shown_day):
+            if self.brief_row if self.brief_row is not None else ib.row_open(datetime.now(), self.last_at):
                 lift()
                 r = QRectF(x0 - 8, y, x1 - x0 + 16, 30)
                 self.buttons.append((r, "brief"))
@@ -3180,7 +3177,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901 - one window, draw
             print(json.dumps([k for _r, k in island.buttons]))
         return 0
     island.show()
-    island.arm()  # the morning brief: the sit-down check, 05:00-12:00
+    island.arm()  # the greeting: the sit-down check
     app.primaryScreen().geometryChanged.connect(lambda _g: island.place())
 
     def on_hotkey(name: str) -> None:

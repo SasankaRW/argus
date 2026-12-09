@@ -1,24 +1,25 @@
-"""The island's daily greeting: when to show it, and what its card says (no Qt in here, so it is testable).
+"""The island's greeting: when to show it, and what its card says (no Qt in here, so it is testable).
 
-The island greets you once a day, the first time you sit at the PC: the island starts at logon (the first input
-counts), or the PC has had no input for 3 hours and then input comes (back from the night, unlocked). Between 05:00
-and 22:00, and only if it hasn't greeted you today (data/island-brief.json). The data is `GET /brief/today`; it tells
-Argus with `POST /brief/greet` (so the phone's 09:00 fallback isn't sent), and Ari says it aloud unless you're in a
-call or a game (then the card alone). "Ari, skip" stops it and closes the card.
+The island greets you every time you come back to the PC, at any hour: the PC was switched on (the island's first
+look in a Windows session that started after the last greeting), or the PC has had no input for 3 hours and then
+input comes (back from the night, unlocked). The last greeting's time is kept in data/island-brief.json, so a restart
+of the island (new code) doesn't greet again. The data is `GET /brief/today`; it tells Argus with `POST /brief/greet`
+(so the phone's fallback note isn't sent), and Ari says it aloud unless you're in a call or a game (then the card
+alone). "Ari, skip" stops it and closes the card.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-AWAY_S = 3 * 3600      # no input for this long, then input: you sat down
+AWAY_S = 3 * 3600      # no input for this long, then input: you came back
 PRESENT_S = 60.0       # "input arrived" / "you're here": the last input was this recent
-EVERY_S = 5.0          # how often the sit-down check runs (while the window is open)
-FROM_H, UNTIL_H = 5, 22  # the first sit-down of the day, morning or not
+EVERY_S = 5.0          # how often the sit-down check runs
+UNTIL_H = 22           # the "Today's brief" row on the Ari page stays until then on the day it showed
 HIDE_S = 25.0          # the card closes itself after this long if the pointer never entered it
 QUIET = "#8c8c92"      # the island's quiet dot
 ACCENT, AMBER, CORAL, GREEN = "#a6c8ff", "#ffc58f", "#ff9d94", "#8fe3ad"
@@ -29,26 +30,21 @@ STORE = Path("data") / "island-brief.json"
 class Sit:
     """What the sit-down check remembers between two looks."""
     prev_idle: float | None = None  # the idle time at the last look (None: the island just started)
-    pending: bool = False           # someone sat down and the card is owed (a block held it back)
-
-
-def in_window(now: datetime) -> bool:
-    return FROM_H <= now.hour < UNTIL_H
+    pending: bool = False           # you came back and the card is owed (a block held it back)
 
 
 def today_key(now: datetime) -> str:
     return now.strftime("%Y-%m-%d")
 
 
-def decide(sit: Sit, idle: float, now: datetime, shown_day: str | None, blocked: bool) -> tuple[Sit, bool]:
-    """(the memory for the next look, show the card now). `idle` is seconds since the last input; `blocked` is
-    game mode, a fullscreen app in front, Ari busy, or the island already open. A block holds the card back (it
-    stays owed) until the next look where nothing blocks and you are still at the PC, before 22:00."""
-    if not in_window(now) or shown_day == today_key(now):
-        return Sit(idle, False), False
+def decide(sit: Sit, idle: float, last_at: float | None, boot_at: float | None, blocked: bool) -> tuple[Sit, bool]:
+    """(the memory for the next look, show the card now). `idle` is seconds since the last input; `last_at` when
+    the card last greeted you (None: never); `boot_at` when Windows started; `blocked` is game mode, a fullscreen
+    app in front, Ari busy, or the island already open. A block holds the card back (it stays owed) until the next
+    look where nothing blocks and you are at the PC."""
     pending = sit.pending
-    if sit.prev_idle is None:  # the island just started: the first input counts, as if you had just sat down
-        pending = pending or idle <= PRESENT_S
+    if sit.prev_idle is None:  # the island just started: a PC switched on since the last greeting is a return
+        pending = pending or last_at is None or (boot_at is not None and boot_at > last_at)
     elif sit.prev_idle >= AWAY_S and idle < sit.prev_idle:  # input after a long quiet
         pending = True
     if pending and not blocked and idle <= 300:
@@ -56,25 +52,11 @@ def decide(sit: Sit, idle: float, now: datetime, shown_day: str | None, blocked:
     return Sit(idle, pending), False
 
 
-def seconds_to_watch(now: datetime, shown_day: str | None) -> float:
-    """0 when the sit-down check should be running, else how long until the window next opens (05:00 today, or
-    tomorrow once the card has been shown today or 22:00 has passed)."""
-    if watching(now, shown_day):
-        return 0.0
-    start = now.replace(hour=FROM_H, minute=0, second=0, microsecond=0)
-    if now >= start:
-        start += timedelta(days=1)
-    return (start - now).total_seconds()
-
-
-def watching(now: datetime, shown_day: str | None) -> bool:
-    """Whether the 5 s timer should run: inside the window and not shown today."""
-    return in_window(now) and shown_day != today_key(now)
-
-
-def row_open(now: datetime, shown_day: str | None) -> bool:
+def row_open(now: datetime, last_at: float | None) -> bool:
     """The "Today's brief" row on the island's Ari page: once the card has shown today, until 22:00."""
-    return now.hour < UNTIL_H and shown_day == today_key(now)
+    if last_at is None or now.hour >= UNTIL_H:
+        return False
+    return today_key(datetime.fromtimestamp(last_at)) == today_key(now)
 
 
 def hello(now: datetime) -> str:
@@ -87,18 +69,29 @@ def speak_greeting(greet_on: bool, busy: str | None) -> bool:
     return bool(greet_on) and busy is None
 
 
-def load_shown(path: Path = STORE) -> str | None:
+def load_last(path: Path = STORE) -> float | None:
+    """When the card last greeted you. An older file has only the day: counted as that day's end, so a PC switched
+    on that day isn't greeted again after the update."""
     try:
-        day = json.loads(path.read_text(encoding="utf-8")).get("day")
-    except (OSError, ValueError, AttributeError):
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
-    return day if isinstance(day, str) else None
+    if not isinstance(d, dict):
+        return None
+    if isinstance(d.get("at"), (int, float)):
+        return float(d["at"])
+    if isinstance(d.get("day"), str):
+        try:
+            return datetime.strptime(d["day"], "%Y-%m-%d").replace(hour=23, minute=59, second=59).timestamp()
+        except ValueError:
+            return None
+    return None
 
 
-def save_shown(day: str, path: Path = STORE) -> None:
+def save_last(at: float, path: Path = STORE) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"day": day}), encoding="utf-8")
+        path.write_text(json.dumps({"at": at, "day": today_key(datetime.fromtimestamp(at))}), encoding="utf-8")
     except OSError:
         pass  # the card may show again after a restart; that is all
 
@@ -210,7 +203,7 @@ def show_strip(strip: list[tuple[int, int]]) -> bool:
 
 
 def title(now: datetime, name: str, welcome: bool) -> str:
-    """The card's greeting: "Welcome back, Sas" at the first sit-down of the day, else by the hour."""
+    """The card's greeting: "Welcome back, Sas" when you came back, else by the hour."""
     hi = "Welcome back" if welcome else hello(now)
     return f"{hi}, {name}" if name else hi
 

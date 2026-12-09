@@ -7,7 +7,8 @@ desktop runner, with a Cancel button on the phone) comes with the laptop deploym
 
 Rules:
 - **PC work** is any job whose needs include one of `power.pc_needs` (gpu, desktop).
-- **Wake** when PC work is queued and no online worker can take it. Said again at most every 10 minutes.
+- **Wake** (only with `power.auto_wake` on) when PC work is queued and no online worker can take it. Said again at
+  most every 10 minutes. Off (the default): the PC is woken only by the Wake button or by asking Ari.
 - **Shut down** when there has been no PC work (queued, leased, running) for `power.idle_minutes`. Said once
   per idle stretch; new PC work starts a new stretch. (Keyboard and mouse idleness is checked by the desktop
   runner in the real mode.)
@@ -177,7 +178,7 @@ class PowerManager:
                 for r in conn.execute("SELECT id FROM jobs WHERE plugin = 'power' AND state IN ('queued','retry') "
                                       "AND created_at < ?", (now - STALE_POWER_JOB,)):
                     self.jobs.cancel_in(conn, r["id"], "the PC went off before it ran")
-            if waiting and not online and now - self.last_wake >= WAKE_REPEAT:
+            if waiting and not online and self.cfg.power.auto_wake and now - self.last_wake >= WAKE_REPEAT:
                 self.last_wake = now
                 if real and self.cfg.power.pc_mac:
                     send_wake = True

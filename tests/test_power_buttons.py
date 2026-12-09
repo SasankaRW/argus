@@ -107,7 +107,7 @@ def kinds(store, prefix):
 
 
 def test_real_wake_warn_then_shutdown_only_a_pc_argus_woke(store, clock):
-    pm, jobs, reg, woke = real_power(store, clock)
+    pm, jobs, reg, woke = real_power(store, clock, auto_wake=True)
     job, _ = run(jobs.enqueue("vision", "name", needs=["gpu"]))
     assert run(pm.tick()) == "busy" and len(woke) == 1  # GPU work and no PC: wake it
     clock.advance(120)
@@ -127,6 +127,16 @@ def test_real_wake_warn_then_shutdown_only_a_pc_argus_woke(store, clock):
     q = run(jobs.list_jobs(None, 5, "power"))
     assert [j.workflow for j in q] == ["auto_shutdown"] and q[0].priority == 100 and q[0].needs == ("desktop",)
     assert kinds(store, "power.")[:3] == ["power.wake_sent", "power.pc_online", "power.shutdown_warned"]
+
+
+def test_real_no_auto_wake_by_default(store, clock):
+    """auto_wake off (the default): PC work waits for the PC; Argus never wakes it by itself."""
+    pm, jobs, reg, woke = real_power(store, clock)
+    run(jobs.enqueue("vision", "name", needs=["gpu"]))
+    assert run(pm.tick()) == "busy"
+    clock.advance(3600)
+    run(pm.tick())
+    assert not woke and kinds(store, "power.wake") == [] and kinds(store, "power.would_wake") == []
 
 
 def test_real_never_shuts_down_a_pc_you_switched_on(store, clock):

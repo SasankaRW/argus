@@ -248,6 +248,9 @@ class PowerConfig(_Strict):
     shutdown_delay_seconds: int = Field(60, ge=0, le=3600)  # time to cancel a shutdown or restart
     warn_minutes: float = Field(5, ge=0, le=120)  # real mode: phone warning this long before an automatic shutdown
     shutdown_manual_sessions: bool = False  # real mode: also shut down a PC you switched on yourself
+    # Wake the PC by itself when GPU/desktop work is waiting. Off: only the Wake button or asking Ari turns it on,
+    # and PC work waits until the PC is on.
+    auto_wake: bool = False
 
     @field_validator("pc_mac")
     @classmethod

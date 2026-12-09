@@ -186,7 +186,7 @@ def test_secrets_only_declared(tmp_path, monkeypatch):
 
 
 def test_power_would_wake_then_would_shut_down_after_idle(store, jobs, clock):
-    cfg = Config(power=PowerConfig(idle_minutes=20))
+    cfg = Config(power=PowerConfig(idle_minutes=20, auto_wake=True))
     pm = PowerManager(store, cfg, clock=clock)
     run(pm.start())
     job_id, _ = run(jobs.enqueue("tidy", "sort", needs=["gpu"]))
