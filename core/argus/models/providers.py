@@ -18,6 +18,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -269,7 +270,7 @@ def run_with_timeout(argv: list[str], stdin: str, timeout: float) -> tuple[int, 
     """
     kw: dict[str, Any] = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
                           "text": True, "encoding": "utf-8", "errors": "replace"}
-    if os.name == "nt":
+    if sys.platform == "win32":
         kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
@@ -285,7 +286,7 @@ def run_with_timeout(argv: list[str], stdin: str, timeout: float) -> tuple[int, 
 
 
 def _kill_tree(p: subprocess.Popen) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=10, check=False)
     else:
         with contextlib.suppress(ProcessLookupError, PermissionError):

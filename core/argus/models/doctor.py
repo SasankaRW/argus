@@ -48,12 +48,12 @@ def main(argv: list[str] | None = None) -> int:
             have = {m.lower() for m in OllamaProvider(url, "", timeout=10).list_models()}
             line(True, f"reachable, {len(have)} model(s) pulled")
             for tier, t in ollama_tiers.items():
-                name = t.model.lower()  # Ollama model names are case-insensitive ("Qwen2.5:latest")
+                name = (t.model or "").lower()  # Ollama model names are case-insensitive ("Qwen2.5:latest")
                 present = name in have or f"{name}:latest" in have
                 line(present, f"{tier} {t.model}" + ("" if present else f"  ->  run: ollama pull {t.model}"))
                 if not present:
                     continue
-                prov = OllamaProvider(url, t.model, timeout=cfg.ollama.timeout_seconds,
+                prov = OllamaProvider(url, t.model or "", timeout=cfg.ollama.timeout_seconds,
                                       keep_alive=cfg.ollama.keep_alive, num_ctx=cfg.ollama.num_ctx)
                 try:
                     r = prov.chat("Reply with JSON only.", [{"role": "user", "content": 'Say {"ok": true}'}],
@@ -70,13 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     claude_tiers = [k for k, t in cfg.models.tiers.items() if t.provider == "claude"]
     print("Claude")
     if claude_tiers:
-        prov = ClaudeProvider(cfg.claude.command, cfg.claude.args, timeout=cfg.claude.timeout_seconds)
-        found = prov.available()
+        claude_prov = ClaudeProvider(cfg.claude.command, cfg.claude.args, timeout=cfg.claude.timeout_seconds)
+        found = claude_prov.available()
         line(found, f"CLI {'found' if found else 'not found'}: {cfg.claude.command[0]}"
              + ("" if found else "  ->  install Claude Code and log in (claude)"))
         if found and args.claude:
             try:
-                r = prov.chat("Reply with JSON only.", [{"role": "user", "content": 'Say {"ok": true}'}],
+                r = claude_prov.chat("Reply with JSON only.", [{"role": "user", "content": 'Say {"ok": true}'}],
                               _Ping.model_json_schema())
                 _Ping.model_validate(parse_json(r.text))
                 line(True, f"real call with tools off answered in {r.latency_ms / 1000:.1f} s")

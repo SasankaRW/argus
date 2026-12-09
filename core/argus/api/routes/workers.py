@@ -11,7 +11,7 @@ from fastapi.responses import Response
 from ... import guidance
 from ...controls import plugin_generations
 from ..schemas import Claim, Fail, RegisterWorker, StepReport, Succeed, TraceEvent, Wait, WorkerOnly
-from ._deps import Deps, job_json
+from ._deps import Deps, bind, job_json
 
 CONTROL_HEADER = "X-Argus-Control"  # on a 204 claim: "restart" = finish up and exit with code 75 (docs/controls.md)
 TRACE_KINDS = ("model.", "check.", "log.", "advice.", "plugin.", "file.", "http.")
@@ -62,10 +62,10 @@ def build_router(deps: Deps) -> APIRouter:
                     out["plugin_info"] = p.info()
                     out["plugin_info"]["generation"] = (await argus.store.read(plugin_generations)).get(job.plugin, 0)
                     out["plugin_info"]["lessons"] = await argus.store.read(
-                        lambda c, pid=job.plugin: guidance.active_lessons(c, pid))
+                        bind(guidance.active_lessons, job.plugin))
                     if argus.cfg.guidance.examples:
                         out["plugin_info"]["examples"] = await argus.store.read(
-                            lambda c, pid=job.plugin: guidance.examples(c, pid))
+                            bind(guidance.examples, job.plugin))
                 elif job.plugin == "ari" and job.workflow == "think":  # Ari's tool picking learns too
                     out["guidance"] = {"lessons": await argus.store.read(
                         lambda c: guidance.active_lessons(c, "ari"))}

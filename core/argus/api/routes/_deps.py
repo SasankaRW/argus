@@ -4,15 +4,24 @@ and another calls (set by the owner's build_router, read when a request comes in
 from __future__ import annotations
 
 import dataclasses
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from ...context import Argus
 from ...jobs import Job, Step
 from ...tools import Tools
 
+T = TypeVar("T")
+
 HELIOS_DIR = Path(__file__).resolve().parent.parent.parent / "helios_dist"  # built by helios/ (npm run build)
+
+
+def bind(fn: Callable[..., T], *args: Any, **kwargs: Any) -> Callable[[sqlite3.Connection], T]:
+    """A store read or write that calls fn(conn, *args, **kwargs); a typed stand-in for a lambda with default
+    arguments (which mypy cannot infer) inside a loop (which ruff B023 does not let a lambda close over)."""
+    return lambda c: fn(c, *args, **kwargs)
 
 
 def job_json(job: Job, steps: list[Step] | None = None) -> dict[str, Any]:
@@ -25,7 +34,7 @@ def job_json(job: Job, steps: list[Step] | None = None) -> dict[str, Any]:
 
 
 class Deps:
-    def __init__(self, argus: Argus, commit: str, token_ok: Callable[..., bool], guarded: list, tools: Tools):
+    def __init__(self, argus: Argus, commit: str | None, token_ok: Callable[..., bool], guarded: list, tools: Tools):
         self.argus = argus
         self.commit = commit  # the code this argusd runs
         self.token_ok = token_ok

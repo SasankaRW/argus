@@ -238,9 +238,9 @@ class Notify(BaseModel):
 
 
 class Decide(BaseModel):
-    answer: str | None = Field(None, pattern="^(approve|reject)$")
+    answer: str | None = Field(default=None, pattern="^(approve|reject)$")
     fields: dict[str, Any] | None = None
-    by: str | None = Field(None, max_length=60)
+    by: str | None = Field(default=None, max_length=60)
 
 
 class AddModel(BaseModel):

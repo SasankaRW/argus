@@ -77,7 +77,7 @@ markers = ["brief: let the morning brief run (it depends on the clock)",
 
 [tool.mypy]
 # The type check starts loose, on three areas: the models, the database and the API (python -m mypy).
-# CI reports the error count and never fails on it yet; widen `files` and tighten as the count comes down.
+# CI fails on any error (and so do `dev.ps1 lint` and `merge local`); widen `files` and tighten as it grows.
 files = ["core/argus/models", "core/argus/db", "core/argus/api"]
 mypy_path = "core"
 python_version = "3.11"

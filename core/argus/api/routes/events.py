@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from ...events import EventFilter, read_events
-from ._deps import Deps
+from ._deps import Deps, bind
 
 WS_PING_SECONDS = 20.0
 WS_RECHECK_SECONDS = 60.0  # an open socket asks again whether its token still works (revoked tokens are cut off)
@@ -75,7 +75,7 @@ def build_router(deps: Deps) -> APIRouter:
                 cursor, sent = min(max(since, 0), sub.after), 0
                 while cursor < sub.after:
                     rows = await argus.store.read(
-                        lambda c, a=cursor: read_events(c, a, until=sub.after, limit=500, flt=flt))
+                        bind(read_events, cursor, until=sub.after, limit=500, flt=flt))
                     if not rows:
                         break
                     await ws.send_json({"type": "events", "replay": True, "events": rows})

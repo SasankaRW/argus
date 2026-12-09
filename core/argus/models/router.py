@@ -101,7 +101,8 @@ def _sent(messages: list[dict[str, Any]]) -> str:
 
 def _tokens(meta: dict[str, Any]) -> tuple[int | None, int | None]:
     """(in, out) from a reply's details: Ollama's counts, or Claude's usage."""
-    u = meta.get("usage") if isinstance(meta.get("usage"), dict) else {}
+    usage = meta.get("usage")
+    u: dict[str, Any] = usage if isinstance(usage, dict) else {}
     tin = meta.get("prompt_eval_count", u.get("input_tokens"))
     tout = meta.get("eval_count", u.get("output_tokens"))
     return (int(tin) if isinstance(tin, (int, float)) else None, int(tout) if isinstance(tout, (int, float)) else None)
@@ -213,7 +214,7 @@ class Router:
                         "prompt_chars": len(system) + sum(len(str(m.get("content") or "")) for m in messages)}
                 self._live(live, {"state": "start", **info})
                 try:
-                    extra = {"web": True} if web and getattr(provider, "kind", "") == "claude" else {}
+                    extra: dict[str, Any] = {"web": True} if web and getattr(provider, "kind", "") == "claude" else {}
                     first = on_text is not None and tier == tiers[0] and attempt == 1
                     if getattr(provider, "kind", "") == "ollama" and (first or live is not None):
                         extra["on_text"] = self._streamer(live, info, on_text if first else None)

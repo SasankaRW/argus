@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import time
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
@@ -16,9 +18,20 @@ from ...config import PRIORITY_BATCH
 from ...events import EventFilter, read_events
 from ...jobs import JobNotFound
 from ...tools import Tool, ToolError
-from ._deps import Deps
+from ._deps import Deps, bind
 
 log = logging.getLogger("argus.api")
+
+
+def _drop_turn(c: sqlite3.Connection, turn_id: int) -> Any:
+    return c.execute("DELETE FROM ari_turns WHERE id = ?", (turn_id,))
+
+
+def _save_answer(c: sqlite3.Connection, t: dict[str, Any]) -> Any:
+    return c.execute(
+        "UPDATE ari_turns SET text = ?, action = ?, pending = ?, used = ? WHERE id = ?",
+        (t["text"], t["action"], json.dumps(t["pending"]) if t["pending"] else None,
+         json.dumps(t.get("used")) if t.get("used") else None, t["id"]))
 
 
 def build_router(deps: Deps) -> APIRouter:
@@ -171,14 +184,13 @@ def build_router(deps: Deps) -> APIRouter:
                     j = None
                 if j is not None and j.state.value == "cancelled":  # you went on talking: no answer, no turn
                     dropped.append(t)
-                    await argus.store.write(lambda c, t=t: c.execute("DELETE FROM ari_turns WHERE id = ?", (t["id"],)))
+                    await argus.store.write(bind(_drop_turn, t["id"]))
                     continue
                 if j is not None and j.state.value == "succeeded" and (j.result or {}).get("ignored"):
                     # heard without "Hey Ari" and not said to Ari (the TV, a call): no answer, and the words go too
                     dropped.append(t)
                     heard, why = str((j.input or {}).get("text") or ""), str((j.result or {}).get("why") or "")
-                    await argus.store.write(
-                        lambda c, t=t, heard=heard, why=why: ari_mod.mark_ignored(c, conv, t["id"], heard, why))
+                    await argus.store.write(bind(ari_mod.mark_ignored, conv, t["id"], heard, why))
                     continue
                 if j is None or j.state.value == "dead":
                     t["text"] = "Sorry, I couldn't answer that just now."
@@ -194,10 +206,7 @@ def build_router(deps: Deps) -> APIRouter:
                         t["pending"] = {"kind": "action", "action": t["action"]}
                 else:
                     continue
-                await argus.store.write(lambda c, t=t: c.execute(
-                    "UPDATE ari_turns SET text = ?, action = ?, pending = ?, used = ? WHERE id = ?",
-                    (t["text"], t["action"], json.dumps(t["pending"]) if t["pending"] else None,
-                     json.dumps(t.get("used")) if t.get("used") else None, t["id"])))
+                await argus.store.write(bind(_save_answer, t))
         rows = [t for t in rows if t not in dropped]
         if dropped:  # the words that weren't for Ari go too (marked with their answer)
             gone = {t["id"] for t in await argus.store.read(lambda c: ari_mod.turns(c, conv))}
