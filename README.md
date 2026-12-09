@@ -58,9 +58,9 @@ tests/             unit, state machine and crash tests
 runner/            desktop runner for the PC (later)
 plugins/           one folder per plugin (M2)
 helios/            Helios source (React); built copy in core/argus/helios_dist
-cli/               argus command: docs sync, release, deploy
+cli/               argus command: release, deploy
 deploy/            laptop deployment (MD)
-docs/              exported docs and diagrams
+docs/              how Argus works today, design records, archive, diagrams
 scripts/           dev helpers
 ```
 
@@ -71,4 +71,5 @@ scripts/           dev helpers
 - Work goes on a branch, into a pull request, and is squash-merged when CI is green; `main` is protected.
   Releases happen at milestones, not after every merge: `.\scripts\dev.ps1 release minor`. Details:
   [CONTRIBUTING.md](CONTRIBUTING.md).
-- Design docs are versioned in [docs/](docs/README.md).
+- How Argus works is documented in [docs/](docs/README.md), in the same pull request as the code. Plans and
+  night reports live in Claude Docs, not here.

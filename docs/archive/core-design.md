@@ -1,5 +1,7 @@
 # Argus Core Design
 
+> **Archived 2026-12-10.** Core steps C1 to C8 and later were built. The core is described as it is today in [../architecture.md](../architecture.md); the job state machine (D10) and the process picture (D9) now live there too. Kept as a record; it is no longer updated.
+
 Sep 28, 2026 · @Sasanka
 
 **Version 0.8** · draft, becomes 1.0 when M1 starts · history at the end · all versions in the Argus Docs Index

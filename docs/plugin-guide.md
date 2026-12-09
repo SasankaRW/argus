@@ -2,7 +2,7 @@
 
 Sep 28, 2026 · @Sasanka
 
-**Version 0.5** · draft (plugin API 1.0 draft) · history at the end · all versions in the Argus Docs Index
+**Version 0.6** · living guide (plugin API 1.0) · history at the end · all versions in the Argus Docs Index
 
 The reference for adding features to Argus. Keep it updated whenever the plugin API changes or a plugin is added.
 
@@ -31,7 +31,28 @@ There are three kinds of plugin:
 
 The loader reads each plugin's manifest, refuses anything that asks for more than it declared, and hands the plugin a `ctx` object limited to those permissions.
 
-&#91;embedded content: D6 v1 · how a plugin connects · loader, ctx API, core services\]
+```mermaid
+flowchart LR
+    M["plugin.yaml<br/>manifest: permissions, tiers,<br/>triggers, helios settings"]
+    subgraph core["argusd (on Calypso)"]
+        direction TB
+        LD["Plugin host<br/>reads manifests, wires triggers<br/>refuses more than declared"]
+        SV["Core services<br/>jobs · approvals · phone alerts<br/>model router · state store · events"]
+    end
+    subgraph worker["Worker (Calypso or PC)"]
+        direction TB
+        PY["plugin.py<br/>workflows and tools"]
+        CTX["ctx, limited to the manifest<br/>files · http · secrets · store · config<br/>step · llm · claude · approve · ask_me<br/>tool · notify · emit"]
+        PY --> CTX
+    end
+    HL["Helios<br/>a node on the live map,<br/>a plugin page, settings"]
+    M --> LD
+    LD -->|"jobs for this plugin"| worker
+    CTX <-->|"steps, results, calls"| SV
+    SV --> HL
+```
+
+*D6 v2 · how a plugin connects · manifest, plugin host, worker `ctx`, core services (redrawn as Mermaid; v1 lived in Claude Docs)*
 
 Because everything passes through `ctx`, a new plugin automatically gets logging, retries, tier escalation, approvals and a node on the Helios map, with no extra code.
 
@@ -310,6 +331,7 @@ The plugin API version is what `argus_api` in each manifest refers to. Minor ver
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 0.6 | 2026-12-10 | D6 redrawn as Mermaid (v2) with Calypso and the worker; the guide now lives in the repo only |
 | 0.5 | 2026-09-29 | Plugin catalogue in five waves (files, money, day, lab, later): 24 plugins with what each does |
 | 0.4 | 2026-09-28 | ctx.approve (Decision, three card types) and ctx.notify match the built API (C8) |
 | 0.3 | 2026-09-28 | ctx.llm and ctx.claude match the built API (schema + check, escalation, last\_answer) |

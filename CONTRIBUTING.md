@@ -126,7 +126,8 @@ picks a branch name that hasn't been used. Then `dev.ps1 apply` does the rest on
   package). The release tool turns that section into the new version's entry, tags `vX.Y.Z` and publishes
   a GitHub release with the same notes.
 - The database schema version is the migration number (`core/argus/db/migrations/NNNN_name.sql`).
-- Documents in `docs/` carry their own `MAJOR.MINOR` versions (see `docs/README.md`).
+- Documents in `docs/` describe how Argus works today and change in the same pull request as the code. Plans and
+  night reports live in Claude Docs, not in the repo (see `docs/README.md`).
 
 ## Guard rails
 

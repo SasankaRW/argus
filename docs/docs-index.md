@@ -1,61 +1,105 @@
-# Argus Docs Index
+# Argus docs index
 
-Sep 28, 2026 · @Sasanka
+Updated 2026-12-10. Argus code is version 0.10.1 (file `VERSION`), with newer changes listed under Unreleased in
+[../CHANGELOG.md](../CHANGELOG.md).
+
+## Where each kind of document lives
+
+- **This repo's `docs/`:** how Argus works today (architecture, setup, plugin guide, protocols, restore, controls,
+  status). It changes in the same pull request as the code.
+- **Claude Docs (Sas's Claude project):** plans, designs still being decided, and night reports.
+- **`docs/superpowers/specs/`:** design records of what was built. Kept, not updated.
+- **`docs/archive/`:** old plans that are finished or replaced. Kept, not updated.
 
 ## Versioning rules
 
-Every Argus document and diagram carries a version number, and every change to one is logged. This index is the single place to see what is current.
+Every Argus document and diagram carries a version number.
 
 **Documents** use `MAJOR.MINOR`:
 
-- **Minor** (0.4 → 0.5): a section added or changed, a decision recorded, a diagram updated.
-- **Major** (0.9 → 1.0): the document is approved as the basis for building, or a change reverses an earlier decision (for example a new architecture).
-- Documents stay below 1.0 while they are drafts. A document reaches 1.0 when its milestone starts being built.
+- **Minor** (0.4 to 0.5): a section added or changed, a decision recorded, a diagram updated.
+- **Major** (0.9 to 1.0): the document is approved as the basis for building, or a change reverses an earlier
+  decision.
 
-**Diagrams** have an ID (`D1`, `D2`, …) that never changes, and a version (`v1`, `v2`, …) that goes up whenever the picture changes. The ID and version appear in the diagram's caption, for example "D7 v4 · roadmap".
+Most pages here (architecture, setup, controls, restore, status) change with the code and are not numbered; their
+history is `git log docs/`. A page that carries a version keeps its own history table at the end.
 
-**Every change** gets one line in the document's own history (version, date, what changed), and in the change log at the end of this index. A change that touches several documents gets one line in each.
+**Diagrams** have an ID (`D1`, `D2`, ...) that never changes, and a version (`v1`, `v2`, ...) that goes up whenever
+the picture changes. The ID and version appear in the diagram's caption, for example "D9 v2 · core process
+architecture".
 
 ## Documents
 
-| Document | Version | Status | Covers |
-| --- | --- | --- | --- |
-| LLM Orchestrator Plan | 0.8 | draft, the long-term picture | why Argus exists, tiers, Helios design, automations, apps |
-| Argus Development Plan | 1.2 | the working tracker | milestones, tasks, gates, architecture, security, Helios UI |
-| Argus Core Design | 0.7 | C1–C8 built; becomes 1.0 when M1 completes | argusd, job lifecycle, data model, stability, build steps |
-| Argus Plugin Guide | 0.4 | draft (plugin API 1.0 draft) | how to write and add plugins |
-| [Helios mockup](https://claude.ai/artifact/EAhWvwckWzyc6ouyPdfW6C) | 0.4 | interactive design, simulated data | the dashboard to build in M1–M3 |
-| Argus code (`G:\Projects\argus`) | 0.5.2 | tag `v0.5.2 (C8 on feat/c8-approvals)` | core steps C1–C7: foundation, jobs, workers, live events, Helios live map, models and escalation |
+| Document | Status | Covers |
+| --- | --- | --- |
+| [README.md](README.md) | current | the rule for where each kind of document lives |
+| [roadmap.md](roadmap.md) | current, 2026-12-10 | done, in progress (Argus Sentry), next |
+| [architecture.md](architecture.md) | current | the big picture, then every part of the core; diagrams D8, D9, D10 |
+| [setup.md](setup.md) | current | set up Argus on a PC, models, Claude, `.env`, phone, plugins |
+| [plugin-guide.md](plugin-guide.md) | current, 0.6 | how to write and add plugins (plugin API 1.0); diagram D6 |
+| [send-protocol.md](send-protocol.md) | current | the Argus Send wire format; test vectors in `send-test-vectors.json` |
+| [restore.md](restore.md) | current | putting a backup back |
+| [controls.md](controls.md) | current | stop, start, restart or pause a plugin or worker; component logs |
+| [status.md](status.md) | generated | counts of plugins, tests, routes, lines; made by `scripts/status.py`, not edited by hand |
+| [optimization-plan.md](optimization-plan.md) | open plan | fixes from the 2026-11-01 look at the live system; phase 0 done, phases 1.1 and 2 not done |
+| [../deploy/README.md](../deploy/README.md) | current | moving Argus to Calypso |
+| [../android/README.md](../android/README.md) | current | the Android app (a WebView of Helios, plus Send) |
+
+Other folders: `previews/` holds screenshots and pages made for design previews (the Helios live map, Send,
+island, clipboard switch). `diagrams/` holds `architecture-detailed.svg`.
+
+## Design records (superpowers/specs)
+
+What was built, and why. Not updated after the work shipped.
+
+| Record | Subject |
+| --- | --- |
+| [2026-11-17 send transfers](superpowers/specs/2026-11-17-send-transfers-design.md) | live transfers on the island, Helios and Android |
+| [2026-11-18 clipboard sync](superpowers/specs/2026-11-18-clipboard-sync-design.md) | clipboard and link sync |
+| [2026-11-18 four fixes](superpowers/specs/2026-11-18-four-fixes-design.md) | four fixes found while shipping Send |
+| [2026-11-19 island morning brief](superpowers/specs/2026-11-19-island-morning-brief-design.md) | the brief on the island |
+| [2026-11-19 live activities](superpowers/specs/2026-11-19-live-activities-design.md) | running jobs and timers as live pills |
+| [2026-11-20 live map and stock alerts](superpowers/specs/2026-11-20-live-map-and-stock-alerts-design.md) | a livelier map, stock alerts, apps on the map |
+| [2026-12-03 Argus Sentry](superpowers/specs/2026-12-03-argus-sentry-design.md) | network and port security; plan 1 and the Security tab are built, the rest is in progress |
+| [2026-12-03 smarter Ari](superpowers/specs/2026-12-03-smarter-ari-design.md) | what was measured and changed for Ari |
+
+The matching build plans are in `superpowers/plans/`. Mockup pages sit beside their specs as `.html` files.
+
+## Archive
+
+Finished or replaced plans, moved here on 2026-12-10. They are records and are not updated.
+
+| Document | Last version | Why archived |
+| --- | --- | --- |
+| [archive/orchestrator-plan.md](archive/orchestrator-plan.md) | 0.8 | the long-term picture from before the build; see architecture.md |
+| [archive/development-plan.md](archive/development-plan.md) | 1.2 | milestones M0 to M3 and the move to Calypso are done; open items moved to the roadmap |
+| [archive/core-design.md](archive/core-design.md) | 0.8 | built; the core is described in architecture.md |
+| [archive/ticket-fixer-plan.md](archive/ticket-fixer-plan.md) | 0.7 | the ticket fixer is built |
 
 ## Diagrams
 
-| ID | Diagram | Version | Lives in | Last change |
+Diagrams are Mermaid blocks in the page that uses them, except D8, which is an SVG file. A diagram that was drawn in
+Claude Docs and is not in this repo is marked "Claude Docs only".
+
+| ID | Diagram | Version | Lives in | Status |
 | --- | --- | --- | --- | --- |
-| D1 | Early architecture (laptop, desktop, tools) | v2 | LLM Orchestrator Plan | renamed Conductor to Argus, dashboard to Helios |
-| D2 | Guidance loop (playbook, escalation, review) | v1 | LLM Orchestrator Plan | first version |
-| D3 | Build phases (original 4 phases) | v2 | LLM Orchestrator Plan | added ntfy, Kuma, LiteLLM, Open WebUI; superseded by D7 |
-| D4 | PC power cycle (wake, work, shut down) | v1 | LLM Orchestrator Plan | first version |
-| D5 | Helios layout sketch | v1 | LLM Orchestrator Plan | first version; the Helios mockup is the current design |
-| D6 | How a plugin connects | v1 | Argus Plugin Guide | first version |
-| D7 | Roadmap | v4 | Argus Development Plan | M1 now 3 weeks; later milestones shifted 1 week |
-| D8 | System architecture after MD | v2 | Argus Development Plan | widened file box |
-| D9 | Core process architecture | v1 | Argus Core Design | first version |
-| D10 | Job state machine | v1 | Argus Core Design | first version |
+| D1 | Early architecture (laptop, desktop, tools) | v2 | archive/orchestrator-plan.md | archived, Claude Docs only; replaced by D8 |
+| D2 | Guidance loop (playbook, escalation, review) | v1 | archive/orchestrator-plan.md | archived, Claude Docs only |
+| D3 | Build phases (original 4 phases) | v2 | archive/orchestrator-plan.md | archived, Claude Docs only; was already replaced by D7 |
+| D4 | PC power cycle (wake, work, shut down) | v1 | archive/orchestrator-plan.md | archived, Claude Docs only |
+| D5 | Helios layout sketch | v1 | archive/orchestrator-plan.md | archived, Claude Docs only; Helios itself is the design now |
+| D6 | How a plugin connects | v2 | plugin-guide.md | current, Mermaid |
+| D7 | Roadmap (milestones) | v4 | archive/development-plan.md | archived, Claude Docs only; roadmap.md replaces it |
+| D8 | System architecture | v3 | architecture.md, `diagrams/architecture-detailed.svg` | current, SVG, shows Calypso |
+| D9 | Core process architecture | v2 | architecture.md | current, Mermaid, shows Calypso and the PC |
+| D10 | Job state machine | v2 | architecture.md | current, Mermaid |
 
-D7 history: v1 7 milestones over 10 weeks · v2 build on the PC, deploy later (MD) · v3 lean first, then grow · v4 M1 extended to 3 weeks.
+History: D6 v2 (2026-12-10) redrawn as Mermaid. D8 v3 (2026-12-10) names Calypso, the PC and the worker hosts; v2 was the
+widened file box. D9 v2 (2026-12-10) is the big-picture drawing in architecture.md, with Calypso and the PC. D10 v2
+(2026-12-10) is the state diagram in architecture.md, with the leased, retry and cancelled states. D7: v1 7 milestones
+over 10 weeks, v2 build on the PC and deploy later, v3 lean first then grow, v4 M1 extended to 3 weeks.
 
-## Git, releases and updates
-
-Once the repo exists (M0), Git holds the permanent history of both the docs and the code, and one command each pushes a new version out.
-
-### Docs and diagrams in Git
-
-- `docs/` in the repo holds each document as Markdown and each diagram as an SVG file named by ID (`docs/diagrams/D7-roadmap.svg`).
-- `argus docs sync` exports the current Claude Docs versions into `docs/`, updates `docs/CHANGELOG.md`, and commits with the message `docs: <doc> v0.9`.
-- Each document release is also tagged (`docs-dev-plan-v0.9`), so any past version can be opened with one Git command.
-- The Claude Docs stay the easy place to read and comment; Git is the record.
-
-### Versions of Argus itself
+## Versions of Argus itself
 
 | Thing | Version scheme | Where it shows |
 | --- | --- | --- |
@@ -65,64 +109,10 @@ Once the repo exists (M0), Git holds the permanent history of both the docs and 
 | Helios | follows the core version | footer |
 | Database schema | migration number | `/health` |
 
-### Pushing updates: one command each
-
-- **`argus release patch|minor|major`** bumps the version, writes the changelog entry from the commits since the last release, tags the commit, and builds the Docker images.
-- **`argus deploy`** (after MD) sends the new version to the laptop:
-  - backs up the database;
-  - pulls the new images;
-  - runs migrations;
-  - restarts `argusd`, waiting for jobs to reach a checkpoint first;
-  - checks `/health`.
-
-  If the health check fails, it rolls back to the previous version and database backup automatically, and you get an ntfy message either way.
-- **`argus rollback`** returns to the previous release by hand.
-- **Plugins update without a restart:** change the folder, bump its version, and core hot-reloads it into dry-run until you press Go live.
-- **Helios shows it:** a small "updated to 1.3.0" note with the changelog, and the map marks parts that changed.
+Releases and updates are in [../CONTRIBUTING.md](../CONTRIBUTING.md) and [../deploy/README.md](../deploy/README.md).
 
 ## Change log
 
-Newest first. One line per change, across all documents.
-
-| Date | Document | Version | Change |
-| --- | --- | --- | --- |
-| 2026-09-28 | Argus code | branch | C8 approvals: ctx.approve and ctx.notify, signed one-time phone tokens, phone page, reminders and expiry, transactional outbox with retries, ntfy for approvals and dead jobs, Approvals and ntfy boxes in Helios with Approve / Reject; 173 tests |
-| 2026-09-28 | Plugin Guide | 0.4 | ctx.approve and ctx.notify match the built API |
-| 2026-09-28 | Core Design | 0.7 | C7 released as 0.5.x and passed its gate on the PC; C8 built |
-| 2026-09-28 | Argus code | 0.5.1 | Helios reloads after an upgrade (no-cache index.html); model check ignores name case; 0.5.2: dev.ps1 up/down starts and stops everything |
-| 2026-09-28 | Argus code | 0.5.0 (branch) | C7 models: ctx.llm with checks and escalation, Ollama and claude -p providers, circuit breakers, daily Claude cap, model boxes and escalation lines in Helios; 157 tests |
-| 2026-09-28 | Core Design | 0.6 | C7 built |
-| 2026-09-28 | Plugin Guide | 0.3 | ctx.llm and ctx.claude match the built API |
-| 2026-09-28 | Argus code | Unreleased | Version control: GitHub connection, branch/PR/merge workflow, one-command releases, pre-push hook protecting main, all five documents exported to docs/ in the repo |
-| 2026-09-28 | Development Plan | 1.2 | Repo host decided (GitHub, private); version control and releases done; M0 progress |
-| 2026-09-28 | Argus code | 0.4.0 | C6 Helios v0: live map (React Flow + ELK) that grows by itself, message pulses, inspector for boxes/lines/jobs, events panel, phone layout; 135 tests; tag v0.4.0 |
-| 2026-09-28 | Core Design | 0.5 | C6 marked done |
-| 2026-09-28 | Argus code | 0.3.0 | C5 live events: WebSocket stream with replay, growing map (edges), /map /events /status, live home page, argus-events; 133 tests; tag v0.3.0 |
-| 2026-09-28 | Core Design | 0.4 | C5 marked done |
-| 2026-09-28 | Argus code | 0.2.0 | C4 workers: worker protocol with token auth, argus-worker with checkpointed steps, demo plugin, worker registry, writer-thread fix; 118 tests; tag v0.2.0 |
-| 2026-09-28 | Core Design | 0.3 | C4 marked done |
-| 2026-09-28 | Argus code | 0.1.0 | First code: C1 skeleton, C2 store, C3 jobs; 104 tests; tagged v0.1.0 in G:\\Projects\\argus. Patch 0.1.1 the same day: home page at / and cleaner logs (tag v0.1.1) |
-| 2026-09-28 | Development Plan | 1.1 | Repo created; progress note under M0 |
-| 2026-09-28 | Core Design | 0.2 | C1–C3 marked done |
-| 2026-09-28 | Docs Index | 1.0 | Created: versioning rules, document and diagram registers, Git and release process |
-| 2026-09-28 | Development Plan | 1.0 | Versioning added; docs sync, release, deploy and rollback tasks |
-| 2026-09-28 | Development Plan | 0.9 | M1 extended to 3 weeks and linked to the core design; D7 v4 |
-| 2026-09-28 | Core Design | 0.1 | Created: goals, process architecture (D9), job lifecycle (D10), data model, stability, scale, smoothness, modules, testing, build steps C1–C12 |
-| 2026-09-28 | Development Plan | 0.8 | Share to Argus, wrong button, Ask Argus, MCP server, time saved, quiet by default |
-| 2026-09-28 | Development Plan | 0.7 | Lean first, then grow; live map from M1; security dialed down; D7 v3 |
-| 2026-09-28 | Development Plan | 0.6 | System architecture diagram (D8) |
-| 2026-09-28 | Development Plan | 0.5 | Helios UI section with mockup screenshots and design tokens |
-| 2026-09-28 | Development Plan | 0.4 | Security section |
-| 2026-09-28 | Development Plan | 0.3 | Build on the PC, deploy to the laptop later (MD); D7 v2 |
-| 2026-09-28 | Development Plan | 0.2 | Backups to the PC, last 5 kept |
-| 2026-09-28 | Development Plan | 0.1 | Created: 7 milestones, repo layout, stack, risks (D7 v1) |
-| 2026-09-28 | Plugin Guide | 0.2 | Security rules for plugin authors |
-| 2026-09-28 | Plugin Guide | 0.1 | Created: manifest, ctx API, rules, Helios integration, lifecycle, catalogue (D6) |
-| 2026-09-28 | Orchestrator Plan | 0.8 | File and money tools; link to the plugin guide |
-| 2026-09-28 | Orchestrator Plan | 0.7 | Helios dashboard section (D5), connected apps, full Cashly view with approvals |
-| 2026-09-28 | Orchestrator Plan | 0.6 | Renamed Conductor to Argus (D1 v2, D3 v2) |
-| 2026-09-28 | Orchestrator Plan | 0.5 | More automations (round 2) and Argus features |
-| 2026-09-28 | Orchestrator Plan | 0.4 | PC shuts down instead of sleeping (D4); automations round 1 |
-| 2026-09-28 | Orchestrator Plan | 0.3 | Supporting tools: ntfy, Uptime Kuma, LiteLLM, Open WebUI |
-| 2026-09-28 | Orchestrator Plan | 0.2 | Laptop becomes the always-on server; Tailscale |
-| 2026-09-28 | Orchestrator Plan | 0.1 | Created: summary, tiers, guidance loop (D2), phases (D3), architecture (D1) |
+| Date | Change |
+| --- | --- |
+| 2026-12-10 | One home per kind of document; four finished plans archived; roadmap and this index refreshed; D6 redrawn; D8, D9, D10 updated and given captions; the old per-document change log dropped (each document has its own history, code changes are in CHANGELOG.md) |

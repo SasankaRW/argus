@@ -1,5 +1,7 @@
 # LLM Orchestrator Plan
 
+> **Archived 2026-12-10.** The long-term picture from before the build. Argus now runs on Calypso (the laptop) with the PC as a GPU worker. How it works today is in [../architecture.md](../architecture.md); what is next is in [../roadmap.md](../roadmap.md). Its diagrams D1 to D5 were drawn in Claude Docs and are not in this repo. Kept as a record; it is no longer updated.
+
 Sep 28, 2026 · @Sasanka
 
 **Version 0.8** · draft · history at the end · all versions in the Argus Docs Index

@@ -1,5 +1,7 @@
 # Ticket fixer: Tracker + Argus + Ari (plan)
 
+> **Archived 2026-12-10.** The ticket fixer is built (plan phase, fix phase, Ari tools and the Helios Fixes tab). The step notes below record how it was built. It is a record as of 2026-10-03; later fixer changes are in CHANGELOG.md. Kept as a record; it is no longer updated.
+
 Version 0.7 (2026-10-03; Helios tab built)
 
 Goal: manage Tracker tickets from Ari, and let a ticket in a chosen project be fixed by an LLM working in

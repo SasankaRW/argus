@@ -2,7 +2,7 @@
 
 Argus is a local-first orchestrator for your own automations. You describe work as **plugins** (a folder with a
 manifest and some Python). Argus decides **when** it runs (schedules, watched folders, buttons, Ari), **where** it
-runs (a worker on the PC or the laptop), and **which model** answers (a small local one first, bigger ones only
+runs (a worker on the PC or on Calypso, the laptop), and **which model** answers (a small local one first, bigger ones only
 when needed). It asks **you** before anything risky, and shows all of it live in **Helios**, the dashboard.
 
 This page starts with the big picture. Click any ▸ heading to open the details.
@@ -15,12 +15,12 @@ This page starts with the big picture. Click any ▸ heading to open the details
 flowchart TB
     subgraph you["You"]
         direction LR
-        H["Helios<br/>browser and phone"]
-        A["Ari<br/>voice, chat, PC popup"]
+        H["Helios, the web UI<br/>browser, and the phone app<br/>(a WebView of Helios)"]
+        A["Ari<br/>voice and popup on the PC,<br/>chat in Helios"]
         N["Phone alerts<br/>ntfy"]
     end
 
-    subgraph core["argusd: the core, always on"]
+    subgraph core["argusd on Calypso (the laptop): the core, always on"]
         direction LR
         API["API<br/>REST · live events · MCP"]
         BRAIN["Decides<br/>scheduler · watchdog<br/>approvals · model board"]
@@ -30,14 +30,14 @@ flowchart TB
 
     subgraph work["Workers: run the code"]
         direction LR
-        W["PC worker<br/>claims a job, runs it step by step"]
-        PL["Plugins<br/>files · PC control · Ari tools"]
+        W["Calypso worker and PC worker<br/>claim a job, run it step by step"]
+        PL["Plugins<br/>files · PC control · Ari tools<br/>(PC jobs run on the PC worker)"]
         W --> PL
     end
 
     subgraph models["Models"]
         direction LR
-        L["Local, Ollama<br/>T1 then T2"]
+        L["Local, Ollama on the PC GPU<br/>T1 then T2"]
         C["Claude<br/>last resort, capped"]
     end
 
@@ -51,9 +51,12 @@ flowchart TB
     L -.->|"only if the answer fails its check"| C
 ```
 
+*D9 v2 · core process architecture · argusd on Calypso, workers on Calypso and the PC, models on the PC*
+
 **In one sentence each:**
 
 - **argusd** keeps the state (one SQLite file), decides what runs next, and never runs plugin code itself.
+- **Calypso** (the laptop) runs argusd and Helios all the time. The **PC** runs a worker for GPU and desktop jobs, the local models (Ollama) and Ari's voice and popup; Calypso wakes it when it is needed and lets it shut down when idle.
 - **Workers** pull jobs over HTTP, run the plugin's workflow step by step, and report every step back.
 - **The event stream** records every change. Helios draws its live map and history from it.
 - **You** approve risky things from the phone or Helios. Ari is the conversational way in.
@@ -62,6 +65,8 @@ flowchart TB
 <summary><b>▸ The detailed diagram (every part, every connection)</b></summary>
 
 ![Argus detailed architecture](diagrams/architecture-detailed.svg)
+
+*D8 v3 · system architecture · clients, argusd by layer, the PC worker host, models, Ari on the PC, external services (file: `diagrams/architecture-detailed.svg`)*
 
 **The numbered flows:**
 
@@ -229,6 +234,8 @@ stateDiagram-v2
     succeeded --> [*]
     dead --> [*]
 ```
+
+*D10 v2 · job state machine*
 
 **Leases and heartbeats.** A claimed job belongs to one worker for `lease_seconds` (60). The worker renews it
 every `heartbeat_seconds` (15). Only the lease holder may report steps or results. If the lease is lost (the
@@ -591,6 +598,8 @@ Single user, home network. The rules:
 | Write a plugin | [plugin-guide.md](plugin-guide.md) |
 | Stop, start, restart or pause a plugin or worker, read a component's log | [controls.md](controls.md) |
 | Set it up on a PC | [setup.md](setup.md) |
-| See every design decision | [core-design.md](core-design.md), [orchestrator-plan.md](orchestrator-plan.md) |
+| See the old design decisions | [archive/core-design.md](archive/core-design.md), [archive/orchestrator-plan.md](archive/orchestrator-plan.md) (archived records) |
+| See why a feature was built the way it was | the design records in [superpowers/specs/](superpowers/specs/) |
 | Know what's next | [roadmap.md](roadmap.md) |
+| Find any document | [docs-index.md](docs-index.md) |
 | Read the code for one part | the file named in that section above; each starts with a docstring explaining it |
