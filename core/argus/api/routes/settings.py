@@ -44,7 +44,7 @@ def build_router(deps: Deps) -> APIRouter:
         online = [w for w in pcs if w["state"] == "online"]
         recent = [job_json(j) for j in await argus.jobs.list_jobs(None, 8, "power")]
         pending = [j for j in recent if j["state"] in ("queued", "retry", "leased", "running")]
-        pc = (online or pcs or [None])[0]
+        pc: dict[str, Any] | None = (online or pcs)[0] if (online or pcs) else None
         return {**argus.power.status(), "pc_online": bool(online),
                 "pc": {k: pc.get(k) for k in ("id", "host", "state", "last_seen")} if pc else None,
                 "wol": bool(argus.cfg.power.pc_mac), "delay": argus.cfg.power.shutdown_delay_seconds,

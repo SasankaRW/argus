@@ -46,9 +46,10 @@ jobs:
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY" || true
       - if: runner.os == 'Linux' && always()
-        # the type check, report only for now (33 errors when it started): the count goes in the summary
+        # the type check: blocking (it started at 43 errors and is clean now); the errors also go in the summary
         run: |
-          python -m mypy > mypy.txt 2>&1 || true
+          status=0
+          python -m mypy > mypy.txt 2>&1 || status=$?
           {
             echo "### Type check: $(tail -1 mypy.txt)"
             echo
@@ -59,6 +60,8 @@ jobs:
             echo '```'
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+          cat mypy.txt
+          exit $status
   helios:
     runs-on: ubuntu-latest
     defaults:

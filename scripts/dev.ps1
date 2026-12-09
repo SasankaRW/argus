@@ -5,7 +5,7 @@
 #   .\scripts\dev.ps1 logs    every log in one terminal ("logs worker" or "logs argus,worker" for some); also in Helios
 #   .\scripts\dev.ps1 setup   create .venv, install Argus and dev tools, copy example config
 #   .\scripts\dev.ps1 test    run tests
-#   .\scripts\dev.ps1 lint    run ruff
+#   .\scripts\dev.ps1 lint    run ruff and the type check (mypy)
 #   .\scripts\dev.ps1 check   validate argus.yaml and the database
 #   .\scripts\dev.ps1 run     start argusd
 #   .\scripts\dev.ps1 worker  run a worker in this terminal (for debugging; "up" runs one in the background)
@@ -310,7 +310,7 @@ switch ($Command) {
         Write-Host "Setup done. Next: .\scripts\dev.ps1 test"
     }
     "test"  { Need-Venv; & $Py -m pytest -q --basetemp (Test-Temp) }
-    "lint"  { Need-Venv; & $Py -m ruff check core tests scripts plugins }
+    "lint"  { Need-Venv; & $Py -m ruff check core tests scripts plugins; & $Py -m mypy }
     "check" { Need-Venv; & $Py -m argus --check }
     "run"   { Need-Venv; & $Py -m argus }
     "worker" { Need-Venv; & $Py -m argus.worker.cli --cap desktop --cap gpu }
@@ -477,6 +477,8 @@ switch ($Command) {
             Write-Host "CI here instead of GitHub: lint, every test, the Helios build ..." -ForegroundColor Yellow
             & $Py -m ruff check core tests scripts plugins
             if ($LASTEXITCODE -ne 0) { throw "Lint failed: not merged" }
+            & $Py -m mypy
+            if ($LASTEXITCODE -ne 0) { throw "Type check failed: not merged" }
             & $Py -m pytest -q -p no:cacheprovider --basetemp (Test-Temp)
             if ($LASTEXITCODE -ne 0) { throw "Tests failed: not merged" }
             if (Get-Command npm -ErrorAction SilentlyContinue) {

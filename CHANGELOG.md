@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Checks:** The type check (mypy) is clean and now fails CI, `dev.ps1 lint` and `merge local` on any error; fixed the type errors in the model and API code without changing behaviour.
+
 - **Ari:** a failed job is said in plain words ("Watchers failed. couldn't find a price on that page"), not with its id.
 
 - **Laptop:** `deploy/linux/lifehub-link.sh` lets Life Hub reach Argus, so Refresh all prices and Find cheaper options work there.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import sqlite3
 import time
 from collections import deque
 from typing import Any
@@ -82,10 +83,15 @@ def build_router(deps: Deps) -> APIRouter:
             else:
                 out = await deps.do_action(q["action"])
             reply = f"Opening {out['view']}." if "view" in out else "Ringing it now." if "phone" in out else "Done."
-        await argus.store.write(lambda c: (ari_mod.add_turn(c, conv, "ari", reply), ari_state(c, "done", reply)))
+        def finish(c: sqlite3.Connection) -> None:
+            ari_mod.add_turn(c, conv, "ari", reply)
+            ari_state(c, "done", reply)
+
+        await argus.store.write(finish)
         return {"conv": conv, "reply": reply, **out}
 
-    def ari_state(c, phase: str, text: str = "", job_id: str | None = None, by: str = "argus") -> None:
+    def ari_state(c: sqlite3.Connection, phase: str, text: str = "", job_id: str | None = None,
+                  by: str = "argus") -> None:
         """What Ari is doing (event ari.state): the Ari pill in Helios and the PC's popup follow it."""
         insert_event(c, time.time(), "ari.state", job_id=job_id, data={"phase": phase, "text": plain(text)[:300],
                                                                        "by": by})
@@ -98,7 +104,7 @@ def build_router(deps: Deps) -> APIRouter:
         await argus.store.write(lambda c: ari_state(c, body.phase, plain(body.text), by=body.by or "client"))
         return {"ok": True}
 
-    listener = {"seen": 0.0}
+    listener: dict[str, Any] = {"seen": 0.0}
     argus.listener_seen = lambda: listener["seen"]
     argus.listener_info = lambda: {k: listener.get(k) for k in ("mic", "loudest")}
     argus.health_tools = lambda: [{**t.brief(), "plugin": t.plugin, "risky": t.risky}
@@ -205,8 +211,9 @@ def build_router(deps: Deps) -> APIRouter:
         text so far, ms, verdict, tokens}. Only the newest is kept, in memory."""
         keep = {k: body.get(k) for k in ("state", "job_id", "step", "model", "tier", "attempt", "prompt_chars",
                                          "text", "ms", "verdict", "why", "tokens_in", "tokens_out", "worker")}
-        if isinstance(keep.get("text"), str):
-            keep["text"] = keep["text"][-600:]
+        said_so_far = keep.get("text")
+        if isinstance(said_so_far, str):
+            keep["text"] = said_so_far[-600:]
         prev = live_now["model"] or {}
         if keep.get("state") == "text" and prev.get("state") == "end" and prev.get("job_id") == keep.get("job_id") \
                 and prev.get("step") == keep.get("step") and prev.get("attempt") == keep.get("attempt"):
@@ -328,9 +335,11 @@ def build_router(deps: Deps) -> APIRouter:
             with contextlib.suppress(Exception):  # already finished or unknown: nothing to cancel
                 await argus.jobs.cancel(job, "stopped from the island")
                 stopped = True
-        await argus.store.write(lambda c: (insert_event(c, time.time(), "ari.stop", src="island", dst="ari",
-                                                        data={"job": job}),
-                                           ari_state(c, "idle", "", by="argus")))
+        def stopped_event(c: sqlite3.Connection) -> None:
+            insert_event(c, time.time(), "ari.stop", src="island", dst="ari", data={"job": job})
+            ari_state(c, "idle", "", by="argus")
+
+        await argus.store.write(stopped_event)
         return {"ok": True, "cancelled": stopped}
 
     @router.post("/ari/popup", dependencies=guarded)
@@ -356,14 +365,15 @@ def build_router(deps: Deps) -> APIRouter:
         body.text = vocab.fix(body.text, argus.cfg.ari.heard_as)  # "open what's up" -> "open WhatsApp"
         text = ari_mod.WAKE.sub("", body.text).strip() or body.text.strip()
         if ari_mod.TURN_OFF.match(text):  # "Ari, turn off": off until the island's or Helios's Start
-            reply = "Okay, I'm off. Turn me back on from the island or Helios."
+            off_reply = "Okay, I'm off. Turn me back on from the island or Helios."
             await argus.store.write(lambda c: (ari_mod.add_turn(c, conv, "you", body.text),
-                                               ari_mod.add_turn(c, conv, "ari", reply)))
+                                               ari_mod.add_turn(c, conv, "ari", off_reply)))
             await set_power(False)
-            return {"conv": conv, "reply": reply}
+            return {"conv": conv, "reply": off_reply}
         q = await argus.store.read(lambda c: ari_mod.open_question(c, conv))
         if q and not await argus.store.read(lambda c: ari_mod.open_question(c, conv, max_age=600)):
-            await argus.store.write(lambda c: ari_mod.close_question(c, q["turn"]))  # asked too long ago: lapsed
+            lapsed_turn = q["turn"]
+            await argus.store.write(lambda c: ari_mod.close_question(c, lapsed_turn))  # asked too long ago: lapsed
             q = None
         if not q and ari_mod.CORRECTION.match(text):  # "no, I meant ...": the last answer's model call was wrong
             await argus.store.write(lambda c: ari_mod.mark_corrected(c, conv, text, time.time()))
@@ -371,7 +381,8 @@ def build_router(deps: Deps) -> APIRouter:
         if q and (ari_mod.YES.match(text) or ari_mod.NO.match(text)):
             return await _answer(conv, q, bool(ari_mod.YES.match(text)))
         if q:  # asked something else instead: the question lapses
-            await argus.store.write(lambda c: ari_mod.close_question(c, q["turn"]))
+            open_turn = q["turn"]
+            await argus.store.write(lambda c: ari_mod.close_question(c, open_turn))
 
         async def reply(said: str, action: str | None = None, pending: dict | None = None,
                         used: list[dict] | None = None) -> dict:
@@ -386,9 +397,12 @@ def build_router(deps: Deps) -> APIRouter:
             tid = await argus.store.write(keep)
             return {"conv": conv, "turn": tid, "reply": said, "action": action, "pending": pending}
 
-        if ari_mod.SKIP.match(text) and await argus.store.read(
-                lambda c: (c.execute("SELECT MAX(at) FROM events WHERE kind = 'ari.say'").fetchone()[0] or 0)
-                > time.time() - ari_mod.SKIP_S):  # "Ari, skip": the greeting stops and its card closes
+        def said_lately(c: sqlite3.Connection) -> bool:
+            last = c.execute("SELECT MAX(at) FROM events WHERE kind = 'ari.say'").fetchone()[0] or 0
+            return bool(last > time.time() - ari_mod.SKIP_S)
+
+        skipping = bool(ari_mod.SKIP.match(text)) and await argus.store.read(said_lately)
+        if skipping:  # "Ari, skip": the greeting stops and its card closes
             await argus.store.write(lambda c: (insert_event(c, time.time(), "ari.stop", src="ari", dst="ari"),
                                                insert_event(c, time.time(), "brief.skip", src="ari", dst="island")))
             return await reply("Okay.")
@@ -400,9 +414,9 @@ def build_router(deps: Deps) -> APIRouter:
             return await reply(said)
         wx = ari_mod.weather_ask(text)
         if wx is not None:  # "how's the weather?", "will it rain tomorrow in Kandy?": Open-Meteo, no model
-            said = await argus.weather_say(*wx)
-            if said:
-                return await reply(said, used=[{"tool": "weather", "args": {
+            weather_said = await argus.weather_say(*wx)
+            if weather_said:
+                return await reply(weather_said, used=[{"tool": "weather", "args": {
                     **({"place": wx[0]} if wx[0] else {}), **({"tomorrow": True} if wx[1] else {})}}])
         pref = ari_mod.preference_of(text)
         if pref:  # "keep it shorter", "call me Sas": how to talk to you, kept after your yes
@@ -445,6 +459,7 @@ def build_router(deps: Deps) -> APIRouter:
         now_t = time.time()
         earlier = await argus.store.read(lambda c: ari_mod.earlier_today(c, conv, now_t))
         before = await argus.store.read(lambda c: ari_mod.episodes_like(c, text, now_t, not_conv=conv))
+        heard = body.heard or {}
         job_id, _ = await argus.jobs.enqueue(
             "ari", "think", {"text": text, "history": hist[:-1], "now": time.strftime("%A %d %B %Y, %H:%M"),
                              "thread": thread, "earlier_today": earlier, "before": before,
@@ -453,17 +468,21 @@ def build_router(deps: Deps) -> APIRouter:
                              "personality": argus.cfg.ari.personality, "call_me": argus.cfg.ari.call_me,
                              "plan_with_claude": argus.cfg.ari.plan_with_claude,
                              # heard without "Hey Ari" right after an answer: Ari checks it was for it (the TV?)
-                             **({"follow_up": True, "heard": {"english": body.heard.get("accepted"),
-                                                              "lang": body.heard.get("top")}}
-                                if body.source == "voice" and (body.heard or {}).get("no_wake") else {}),
+                             **({"follow_up": True, "heard": {"english": heard.get("accepted"),
+                                                              "lang": heard.get("top")}}
+                                if body.source == "voice" and heard.get("no_wake") else {}),
                              "tools": [t.brief() for t in tools.all().values() if t.for_ari]},
             needs=list(argus.cfg.models.needs), priority=PRIORITY_INTERACTIVE, source="helios",
             max_attempts=1)  # a reply that failed is said to have failed; trying again minutes later helps no one
         await deps.remember_in_background(conv)
         # no worker with the models is up (the PC is off): the power manager wakes it; say so instead of hanging
         waking = not await deps.able(argus.cfg.models.needs)
-        tid = await argus.store.write(lambda c: (ari_mod.add_turn(c, conv, "ari", None, job_id=job_id),
-                                                 ari_state(c, "thinking", WAKING if waking else text, job_id))[0])
+        def thinking(c: sqlite3.Connection) -> int:
+            turn = ari_mod.add_turn(c, conv, "ari", None, job_id=job_id)
+            ari_state(c, "thinking", WAKING if waking else text, job_id)
+            return turn
+
+        tid = await argus.store.write(thinking)
         return {"conv": conv, "turn": tid, "job_id": job_id, "reply": None}
 
     @router.post("/ari/{conv}/answer", dependencies=guarded)

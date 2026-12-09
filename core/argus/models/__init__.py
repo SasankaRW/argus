@@ -24,7 +24,7 @@ def build_providers(cfg: dict, *, ollama_url: str | None = None) -> dict:
     `ollama_url` overrides the server's address (the worker on the PC reaches Ollama at 127.0.0.1 while the
     laptop knows it by its LAN address).
     """
-    out = {}
+    out: dict[str, OllamaProvider | ClaudeProvider] = {}
     o, c = cfg.get("ollama", {}), cfg.get("claude", {})
     for tier, t in cfg.get("tiers", {}).items():
         if t["provider"] == "ollama":

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import time
 import urllib.request
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -13,7 +15,7 @@ from ... import calls as calls_mod
 from ... import model_setup
 from ... import usage as usage_mod
 from ..schemas import AddModel, AssignModels, ClaudeAuth, ModelCall, ModelResult, PullModel
-from ._deps import Deps, job_json
+from ._deps import Deps, bind, job_json
 
 
 def build_router(deps: Deps) -> APIRouter:
@@ -193,7 +195,7 @@ def build_router(deps: Deps) -> APIRouter:
         jobs = [j for j in await argus.jobs.list_jobs(None, 20, "models") if j.workflow == "pull"
                 and j.created_at >= since]
 
-        def progress(c, jid):
+        def progress(c: sqlite3.Connection, jid: str) -> Any:
             r = c.execute("SELECT data FROM events WHERE job_id = ? AND kind = 'model.pull' ORDER BY at DESC LIMIT 1",
                           (jid,)).fetchone()
             try:
@@ -206,7 +208,7 @@ def build_router(deps: Deps) -> APIRouter:
             row = job_json(j)
             out.append({"job_id": j.id, "name": (j.input or {}).get("name"), "tier": (j.input or {}).get("tier"),
                         "state": row["state"], "error": row.get("error"),
-                        "progress": await argus.store.read(lambda c, jid=j.id: progress(c, jid))})
+                        "progress": await argus.store.read(bind(progress, j.id))})
         return {"pulls": out}
 
     @router.delete("/models/added/{name}", dependencies=guarded)
