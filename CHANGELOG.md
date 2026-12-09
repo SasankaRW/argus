@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Security:** findings now have a state (open, gone, dismissed), a plain explanation and a suggested fix written by the local model, and a new high or critical finding sends one phone message. You can dismiss a finding, and ask Ari whether your network is safe.
+
 - **Ari:** "start the clock on ACME-7", "start movie night", "what's on my phone screen" and "fill this in" go to the right place; harder asks in Ari's test set.
 
 - **Checks:** The type check (mypy) is clean and now fails CI, `dev.ps1 lint` and `merge local` on any error; fixed the type errors in the model and API code without changing behaviour.

@@ -24,6 +24,7 @@ from .. import __version__
 from ..models import Router, build_providers
 from . import ask as _ask  # noqa: F401 - Ask Argus (the model part)
 from . import backup as _backup  # noqa: F401 - the PC's copy of the nightly backup
+from . import explain as _explain  # noqa: F401 - plain words for security findings (local model only)
 from . import followup as _followup  # noqa: F401 - the guidance loop: did you fix what a job did?
 from . import health as _health  # noqa: F401 - WSL and Docker on the PC
 from . import hear as _hear  # noqa: F401 - Ari's hearing (Whisper)
