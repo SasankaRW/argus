@@ -3,7 +3,7 @@ back (20 Nov: the Dune book restock was dropped because nobody was at the PC).""
 
 from __future__ import annotations
 
-from argus.ari.notices import NoticeKeeper, catch_up_line
+from argus.ari.notices import NoticeKeeper, catch_up_line, notice_text, short_of
 
 DUNE = ("Watcher: Wishlist: Dune book", "Wishlist: Dune book is back in stock at LKR 4,495.5.")
 
@@ -64,3 +64,16 @@ def test_a_short_wait_while_here_is_not_being_away():
     assert k.take(1000, here=False, away=False) is None  # Ari was talking, or you're on a call: still here
     line = k.take(1005, here=True)
     assert line.startswith("Heads up:") and "away" not in line
+
+
+def test_a_failed_job_is_said_without_its_id_or_the_bracketed_hint():
+    title = "Job failed: watchers.add"
+    text = 'couldn\'t find a price on that page (name the product with "part")\nJob 01M951PKFT4JEJ8ZQ3V7XN2ABC'
+    line = notice_text(title, text)
+    assert line == "Heads up: Watchers failed. couldn't find a price on that page"
+    assert "01M9" not in line and "Job" not in line
+    assert short_of(title, text) == "couldn't find a price on that page"
+
+
+def test_plain_news_is_said_as_before():
+    assert notice_text(*DUNE).startswith("Heads up: Watcher: Wishlist: Dune book. Wishlist: Dune book is back")
