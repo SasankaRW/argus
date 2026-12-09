@@ -1,4 +1,4 @@
-"""The island's morning briefing: the sit-down decision, the card's rows and GET /brief/today."""
+"""The island's greeting: the sit-down decision, the card's rows and GET /brief/today."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from argus.ari import island_brief as ib
 from test_send_api import make
 
 W = {"Authorization": "Bearer t0ken"}
+
+
 DAY = "2026-11-19"
 
 
@@ -20,77 +22,78 @@ def at(h: int, m: int = 0) -> datetime:
 
 # ------------------------------------------------------------------ the sit-down decision
 
+def ts(h: int, m: int = 0) -> float:
+    return at(h, m).timestamp()
+
+
 def test_sitting_down_after_three_hours_shows_it_once():
-    sit, show = ib.decide(ib.Sit(), 4 * 3600, at(8), None, False)  # the island's first look: still away
+    last, boot = ts(7), ts(6)  # greeted this morning, PC on since 6
+    sit, show = ib.decide(ib.Sit(), 4 * 3600, last, boot, False)  # the island's first look: still away
     assert not show
-    sit, show = ib.decide(sit, 4 * 3600 + 5, at(8), None, False)
+    sit, show = ib.decide(sit, 4 * 3600 + 5, last, boot, False)
     assert not show
-    sit, show = ib.decide(sit, 1.0, at(8, 1), None, False)  # input
-    assert show and not sit.pending
-    _, again = ib.decide(sit, 0.5, at(8, 2), DAY, False)  # recorded as shown today
+    sit, show = ib.decide(sit, 1.0, last, boot, False)  # input
+    assert show
+    _, again = ib.decide(sit, 0.5, ts(8, 2), boot, False)  # shown: not again while you stay
     assert not again
 
 
 def test_a_short_break_is_not_sitting_down():
-    sit, _ = ib.decide(ib.Sit(prev_idle=2 * 3600), 2 * 3600 + 5, at(8), None, False)
-    _, show = ib.decide(sit, 1.0, at(8), None, False)
+    sit, _ = ib.decide(ib.Sit(prev_idle=2 * 3600), 2 * 3600 + 5, ts(7), ts(6), False)
+    _, show = ib.decide(sit, 1.0, ts(7), ts(6), False)
     assert not show
 
 
-def test_the_window_is_five_to_ten_at_night():
-    away = ib.Sit(prev_idle=5 * 3600)
-    assert not ib.decide(away, 1.0, at(4, 59), None, False)[1]
-    assert ib.decide(away, 1.0, at(5), None, False)[1]
-    assert ib.decide(away, 1.0, at(11, 59), None, False)[1]
-    assert ib.decide(away, 1.0, at(15), None, False)[1]  # the first sit-down of the day, morning or not
-    assert ib.decide(away, 1.0, at(21, 59), None, False)[1]
-    assert not ib.decide(away, 1.0, at(22), None, False)[1]
+def test_every_return_counts_at_any_hour():
+    away = ib.Sit(prev_idle=4 * 3600)
+    assert ib.decide(away, 1.0, ts(1), ts(0), False)[1]  # 23:00 or 02:00: there is no window any more
+    assert ib.decide(away, 1.0, ts(9), ts(6), False)[1]  # a second return the same day is greeted too
 
 
-def test_a_pc_switched_on_this_morning_counts_at_the_first_input():
-    assert ib.decide(ib.Sit(), 2.0, at(7), None, False)[1]
-    assert not ib.decide(ib.Sit(), 2.0, at(7), DAY, False)[1]  # already shown today
-    assert ib.decide(ib.Sit(), 2.0, at(13), None, False)[1]  # a first logon after lunch is greeted too
-    assert not ib.decide(ib.Sit(), 2.0, at(22, 30), None, False)[1]  # too late
+def test_a_pc_switched_on_since_the_last_greeting_is_a_return():
+    assert ib.decide(ib.Sit(), 2.0, ts(7), ts(23), False)[1]  # greeted at 7, PC switched on at 23: greeted again
+    assert ib.decide(ib.Sit(), 2.0, None, ts(23), False)[1]  # never greeted
+    assert not ib.decide(ib.Sit(), 2.0, ts(23, 30), ts(23), False)[1]  # the island restarted (new code): not again
+    assert not ib.decide(ib.Sit(), 2.0, ts(7), None, False)[1]  # boot time unknown: only the 3-hour rule
+
+
+def test_a_pc_switched_on_waits_until_you_are_there():
+    sit, show = ib.decide(ib.Sit(), 900.0, ts(7), ts(23), False)  # Argus woke it, nobody at it yet
+    assert not show and sit.pending
+    _, show = ib.decide(sit, 2.0, ts(7), ts(23), False)
+    assert show
 
 
 def test_a_blocked_moment_holds_it_back_until_one_is_free():
-    away = ib.Sit(prev_idle=5 * 3600)
-    sit, show = ib.decide(away, 1.0, at(9), None, True)  # a game, a fullscreen app, Ari busy, the island open
+    away = ib.Sit(prev_idle=4 * 3600)
+    sit, show = ib.decide(away, 1.0, ts(7), ts(6), True)  # a game, a fullscreen app, Ari busy, the island open
     assert not show and sit.pending
-    sit, show = ib.decide(sit, 30.0, at(9, 1), None, True)
+    sit, show = ib.decide(sit, 30.0, ts(7), ts(6), True)
     assert not show and sit.pending
-    sit, show = ib.decide(sit, 40.0, at(9, 2), None, False)
+    sit, show = ib.decide(sit, 40.0, ts(7), ts(6), False)
     assert show and not sit.pending
-    # still owed at 22:00: dropped
-    assert not ib.decide(ib.Sit(prev_idle=10.0, pending=True), 20.0, at(22, 1), None, False)[1]
 
 
 def test_an_owed_card_waits_for_you_to_be_at_the_pc():
-    sit = ib.Sit(prev_idle=100.0, pending=True)
-    assert not ib.decide(sit, 2 * 3600, at(9), None, False)[1]
+    sit = ib.Sit(prev_idle=10.0, pending=True)
+    assert not ib.decide(sit, 2 * 3600, ts(7), ts(6), False)[1]
 
 
-def test_the_timer_runs_only_in_the_window_and_stops_once_shown():
-    assert ib.watching(at(5), None) and ib.watching(at(21, 59), None)
-    assert not ib.watching(at(4, 59), None) and not ib.watching(at(22), None)
-    assert not ib.watching(at(9), DAY)
-    assert ib.seconds_to_watch(at(9), None) == 0
-    assert ib.seconds_to_watch(at(4), None) == 3600
-    assert ib.seconds_to_watch(at(9), DAY) == 20 * 3600  # tomorrow 05:00
-    assert ib.seconds_to_watch(at(15), None) == 0
-    assert ib.seconds_to_watch(at(23), None) == 6 * 3600
-    assert ib.row_open(at(21, 59), DAY) and not ib.row_open(at(22), DAY)
-    assert not ib.row_open(at(8), None) and not ib.row_open(at(8), "2026-11-18")  # not before it has shown today
+def test_the_brief_row_after_it_has_shown_today():
+    assert ib.row_open(at(21, 59), ts(8)) and not ib.row_open(at(22), ts(8))
+    assert not ib.row_open(at(8), None)
+    assert not ib.row_open(at(8), datetime(2026, 11, 18, 9).timestamp())  # not before it has shown today
 
 
-def test_what_was_shown_is_kept_across_restarts(tmp_path):
+def test_when_it_last_greeted_is_kept_across_restarts(tmp_path):
     f = tmp_path / "data" / "island-brief.json"
-    assert ib.load_shown(f) is None
-    ib.save_shown(DAY, f)
-    assert ib.load_shown(f) == DAY
+    assert ib.load_last(f) is None
+    ib.save_last(ts(8), f)
+    assert ib.load_last(f) == ts(8)
+    f.write_text('{"day": "2026-11-19"}')  # the older file: that day's end
+    assert ib.load_last(f) == at(23, 59).timestamp() + 59
     f.write_text("not json")
-    assert ib.load_shown(f) is None
+    assert ib.load_last(f) is None
 
 
 # ------------------------------------------------------------------ the card
@@ -274,7 +277,7 @@ def test_the_newer_needs_you_rows_and_todays_work():
                                               "schedule"]
 
 
-def test_the_card_says_welcome_back_at_the_first_sit_down():
+def test_the_card_says_welcome_back_when_you_come_back():
     assert ib.title(at(8), "Sas", True) == "Welcome back, Sas"
     assert ib.title(at(8), "", True) == "Welcome back"
     assert ib.title(at(15), "Sas", False) == "Good afternoon, Sas"  # opened again from the Ari page

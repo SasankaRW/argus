@@ -35,6 +35,7 @@ FIELDS: list[tuple[str, str, str]] = [
     ("guidance.enabled", "Models", "Nightly review of the local models' mistakes (uses Claude)"),
     ("guidance.at", "Models", "Nightly review at"),
     ("power.mode", "Power", "Power: \"simulated\" only says what it would do; \"real\" wakes and shuts down the PC"),
+    ("power.auto_wake", "Power", "Wake the PC by itself when it has work (off: only when you press Wake or ask Ari)"),
     ("power.idle_minutes", "Power", "Shut the PC down after this long with nothing to do (minutes)"),
     ("backup.enabled", "Backups", "Back up Argus's database every night"),
     ("backup.at", "Backups", "Back up at"),
