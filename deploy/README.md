@@ -101,6 +101,20 @@ backup). Updating Tracker later: copy the new folder over and `bash ~/argus-src/
 its Tracker address stays `http://127.0.0.1:8282`; the fixer runs on the PC, so set **its** `tracker_url` to the
 https address above (Helios > plugins > fixer > Settings).
 
+### Life Hub reaches Argus
+
+Life Hub's "Refresh all prices" and "Find cheaper options" ask Argus for work, so Life Hub (in Docker on the laptop)
+must reach argusd. Once, on the laptop:
+
+```bash
+sudo bash /opt/argus/deploy/linux/lifehub-link.sh
+```
+
+It lets only Docker's networks in on port 8600 (ufw), has argusd listen beyond 127.0.0.1 (its worker token still
+guards it; Tailscale serve keeps working), and gives Life Hub's `.env` `ARGUS_URL` and `ARGUS_TOKEN` (copied on the
+laptop, never printed). Backups of both files are kept next to them. Then it restarts argusd and Life Hub's app and
+checks the link.
+
 ## 3. The PC becomes the worker
 
 In `G:\Projects\argus\.env` set `ARGUS_WORKER_TOKEN` to the laptop's (in `/opt/argus/.env`). Check first (it only
