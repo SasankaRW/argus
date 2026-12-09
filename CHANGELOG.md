@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari:** a failed job is said in plain words ("Watchers failed. couldn't find a price on that page"), not with its id.
+
 - **Laptop:** `deploy/linux/lifehub-link.sh` lets Life Hub reach Argus, so Refresh all prices and Find cheaper options work there.
 
 - **Docs:** one home for each kind of document (the repo for how Argus works, Claude Docs for plans), finished plans moved to docs/archive/, a fresh roadmap and docs index, and the diagrams brought up to date (Calypso, the PC, the phone app as a WebView of Helios).
