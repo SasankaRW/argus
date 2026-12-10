@@ -18,6 +18,7 @@ fn main() {
             }
         },
         Some("serve") => {
+            sensors::lan::start_background();
             if let Err(e) = channel::serve() {
                 eprintln!("argus-sentry: can't open the local channel: {e}");
                 std::process::exit(1);

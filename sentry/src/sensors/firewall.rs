@@ -13,11 +13,10 @@ pub fn parse_netsh_profiles(text: &str) -> Firewall {
         let low = l.to_lowercase();
         if low.ends_with("profile settings:") {
             current = low.split_whitespace().next().map(|s| s.to_string());
-        } else if low.starts_with("state") {
-            if let Some(p) = current.take() {
+        } else if low.starts_with("state")
+            && let Some(p) = current.take() {
                 fw.profiles.insert(p, low.split_whitespace().last() == Some("on"));
             }
-        }
     }
     if !fw.profiles.is_empty() {
         fw.enabled = Some(fw.profiles.values().all(|on| *on));

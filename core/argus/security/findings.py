@@ -89,7 +89,8 @@ def _shape(r: sqlite3.Row) -> dict[str, Any]:
     model's when it wrote one, otherwise the rule's own text)."""
     ev = json.loads(r["evidence"])
     old_id = (f"{r['machine']}:firewall" if r["rule"] == "firewall-off"
-              else f"{r['machine']}:{ev.get('proto') or 'tcp'}:{ev.get('port')}")
+              else f"{r['machine']}:{ev.get('proto') or 'tcp'}:{ev.get('port')}" if "exposure" in ev
+              else r["key"])  # port findings keep the id Helios knows; the newer kinds use their key
     return {"id": old_id,
             "key": r["key"], "rule": r["rule"], "machine": r["machine"], "severity": r["severity"],
             "title": r["title"], "why": r["why"], "fix_hint": r["fix_hint"], "evidence": ev,
@@ -109,12 +110,16 @@ def listing(conn: sqlite3.Connection, states: tuple[str, ...] = ("open",)) -> li
 
 
 def sync_report(conn: sqlite3.Connection, machine: str, report: dict, now: float, *, link: str = "",
-                enqueue: Callable[[dict], Any] | None = None) -> list[dict]:
+                enqueue: Callable[[dict], Any] | None = None, extra: list[dict] | None = None,
+                kev: dict | None = None) -> list[dict]:
     """After a machine's report is saved: update its findings, alert on new high ones and start an explanation job
-    for each new finding. Runs inside the same write as the save."""
-    from . import risk
+    for each new finding (port, change, device, beaconing and known-flaw findings all take this one path).
+    Runs inside the same write as the save."""
+    from . import flaws, risk
 
-    current = risk.findings(report, machine)
+    # port findings (raised a step when the program's name is on the CISA exploited list), then the findings from
+    # baselines, beaconing, LAN devices and known flaws that the caller worked out for this machine
+    current = flaws.boost(risk.findings(report, machine), kev) + (extra or [])
     new = sync(conn, machine, current, now)
     for f in new:
         alert(conn, f, now, link)
