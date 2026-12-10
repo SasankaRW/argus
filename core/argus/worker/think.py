@@ -531,6 +531,9 @@ def move_window(text: str) -> tuple[str, str] | None:
     return tool, name
 
 
+ISSUE_CLOCK = re.compile(_PLEASE + r"(?:start|begin|run)\s+(?:the\s+|a\s+)?(?:clock|timer|time tracker|tracker|"
+                         r"time tracking|tracking)\s+(?:on|for)\s+(?P<key>[a-z][a-z0-9]{0,9}-\d{1,6})\W*$", re.I)
+# "start the clock on ACME-7": Tracker's timer on that issue
 FILL_FORM = re.compile(_PLEASE + r"(?:(?:fill|complete) (?:in |out )?(?:this|the|that|my) (?:form|application|page)|"
                        r"fill (?:this|it) (?:in|out))(?: for me)?(?:,? please)?\W*$", re.I)
 SPOTIFY = re.compile(_PLEASE + r"(?:(?:open spotify and )?(?:play|put on)\s+(?P<q>.+?)\s+(?:on|in|from) spotify|"
@@ -708,6 +711,9 @@ def straight_to(tools: dict[str, dict], text: str) -> tuple[str, dict] | None:
     if tk and "take_window" in tools:
         name = (tk.group("name") or tk.group("name2") or "").strip()
         return "take_window", {"name": name} if name else {}
+    ck = ISSUE_CLOCK.match(text)
+    if ck and "issue_timer" in tools:
+        return "issue_timer", {"key": ck.group("key").upper()}
     if "fill_form" in tools and FILL_FORM.match(text):
         return "fill_form", {}
     sp = SPOTIFY.match(text)

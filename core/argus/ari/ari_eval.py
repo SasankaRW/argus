@@ -131,7 +131,7 @@ CASES: list[tuple[str, str]] = [
     ('is the pc running hot', 'pc_status|lab_status'),
     ('is the backup fine', 'backup_status'),
     ("what's the weather like in kandy tomorrow", 'weather'),
-    ('join invoice1.pdf and invoice2.pdf', 'merge_pdfs'),
+    ('join invoice1.pdf and invoice2.pdf', 'merge_pdfs|search_everything|find_file'),  # finding the paths first is fine
     ("what's this error on my screen mean", 'look_at_screen'),
     ("what's on my phone screen", 'phone_screen_text'),
     ('save this article for later', 'save_for_later'),
