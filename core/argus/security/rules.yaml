@@ -100,3 +100,78 @@ rules:
     title: "{program} uses UDP port {port} on {where}"
     why: Usually discovery or streaming traffic.
     fix: Nothing to do unless you don't know the program.
+
+# Findings that are not about a single listening port. Same fields as above, plus these placeholders: {program},
+# {where}, {dest}, {port}, {ip}, {name}, {interval}, {count}, {cves}.
+kinds:
+  new-destination:
+    severity: low
+    title: "{program} connected somewhere new ({dest})"
+    why: After a week of learning what this program normally talks to, it reached an address it had not used
+      before. Often that is just a website or a new server; worth a look if you don't recognise the program.
+    fix: Nothing to do if you expect it. Otherwise find out what the program is.
+  new-listening-port:
+    severity: low
+    title: "{program} started listening on {where} (port {port})"
+    why: This port was not open during the week Argus learned what is normal on this machine.
+    fix: If you just installed or updated something, it is expected. Otherwise check the program.
+  new-device:
+    severity: low
+    title: A new device appeared on the network ({ip})
+    why: Argus has not seen this device before, after a week of learning who is on your network. It may be a
+      guest's phone, a new gadget, or something that should not be there.
+    fix: If you don't recognise it, check your router's device list and change the Wi-Fi password.
+  beaconing:
+    severity: medium
+    title: "{program} connects to {dest} every {interval}"
+    why: Connections at a very steady rhythm to one address are what many programs that phone home do (updates and
+      sync apps do it too). Worth a look if you don't know why this program would.
+    fix: Find out what the program is. If you don't need it, remove it or block that address.
+  known-exploited:
+    severity: high
+    title: "{program} {version} has a flaw that attackers are using now ({cves})"
+    why: The public vulnerability database (OSV.dev) lists this flaw for your exact version, and the US cyber agency
+      (CISA) lists it as exploited in real attacks.
+    fix: Update the program now, or stop it if you don't use it.
+  known-flaw:
+    severity: medium
+    title: "{program} {version} has known security flaws ({cves})"
+    why: The public vulnerability database (OSV.dev) lists these for this exact version.
+    fix: Update the program to its latest version.
+
+# Added to the explanation of a port finding when the program's name is on CISA's exploited list. The version is
+# unknown to Argus, so this is a prompt to check, not a verdict.
+  product-on-exploited-list:
+    severity: info
+    title: "{program} has an entry on the exploited list"
+    why: A product with this name has a flaw on the US cyber agency's list of flaws attackers are using. Argus can't
+      see which version you run, so check that it is up to date.
+    fix: Update the program.
+
+# A device on the home network answering on a risky port. The first rule that matches wins.
+device_ports:
+  - id: device-telnet-ftp
+    ports: [21, 23]
+    severity: medium
+    title: "A device on your network ({ip}) answers on an old unencrypted service (port {port})"
+    why: Telnet and FTP send passwords in plain text, and cheap cameras and routers often ship with weak ones.
+    fix: Turn the service off in that device's settings.
+  - id: device-remote-access
+    ports: [3389, 5900, 445, 139]
+    severity: low
+    title: "A device on your network ({ip}) allows remote access or file sharing (port {port})"
+    why: Anything on the network can try to log in to it.
+    fix: Turn it off if you don't use it.
+
+# Numbers for the learning and the beaconing check.
+settings:
+  learning_days: 7            # how long a machine only learns before a new thing counts as a finding
+  new_for_days: 7             # how long a "new" finding stays after it first shows up
+  max_destinations: 60        # a program with more known destinations than this (a browser) is not judged by them
+  known_exploited_boost: 1    # severity steps up for a finding whose program has a known exploited flaw...
+  known_exploited_floor: medium # ...but at least this (only the name matches, the version is unknown)
+  beacon:                     # only connections to public internet addresses are judged
+    min_connections: 8        # how many connection starts before it can count
+    max_jitter: 0.15          # spread of the gaps (standard deviation / average gap) at most this
+    min_interval_seconds: 120 # reports come each minute; faster rhythms can't be told from noise
+    ignore_programs: [tailscaled, tailscale, syncthing, svchost, system, argus-sentry]

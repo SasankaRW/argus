@@ -41,6 +41,19 @@ pub struct Firewall {
     pub source: String,
 }
 
+/// A device on the home network or tailnet, from the `lan` sensor.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Device {
+    pub ip: String,
+    pub mac: String,
+    /// the tailnet host name when known; empty otherwise
+    pub name: String,
+    /// where it was found: arp or tailscale
+    pub via: String,
+    /// common ports that answered a TCP connect (empty until the first scan finishes)
+    pub open_ports: Vec<u16>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Report {
     pub v: String,
@@ -52,6 +65,9 @@ pub struct Report {
     pub listening: Vec<Listener>,
     pub connections: Vec<Connection>,
     pub firewall: Firewall,
+    /// devices on the home network (empty when the `lan` sensor is off)
+    #[serde(default)]
+    pub devices: Vec<Device>,
     pub errors: Vec<String>,
 }
 
@@ -74,6 +90,10 @@ mod tests {
             }],
             connections: vec![],
             firewall: Firewall::default(),
+            devices: vec![Device {
+                ip: "192.168.8.1".into(), mac: "aa:bb:cc:dd:ee:01".into(), name: String::new(), via: "arp".into(),
+                open_ports: vec![80, 443],
+            }],
             errors: vec![],
         };
         let text = serde_json::to_string(&r).unwrap();

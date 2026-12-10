@@ -38,6 +38,8 @@ from .outbox import Outbox, add_message, phone_message
 from .plugins import PluginHost
 from .registry import Registry, ensure_component
 from .scheduler import Scheduler
+from .security import flaws
+from .security import store as security_store
 from .send_live import SendLive
 from .triggers import Triggers
 from .usage import rollup as usage_rollup
@@ -93,6 +95,7 @@ class Argus:
         self.guidance_sent: str | None = None
         self._next_followup = time.time() + 300  # not right at start
         self.health_sent: str | None = None
+        self.flaws_sent: str | None = None  # the day the known-flaw lookups last ran
         self.health_tools: Callable[[], list[dict]] = lambda: []  # Ari's tools (set by the API)
         self.listener_seen: Callable[[], float] = lambda: 0.0  # when the PC's listener last said it runs
         self.listener_info: Callable[[], dict] = lambda: {}  # its mic and loudest level (the health check)
@@ -244,10 +247,32 @@ class Argus:
             if day:
                 self.health_sent = day
                 asyncio.create_task(self.run_health(push=True))  # takes a while (it asks the model): not in the tick
+        if self.cfg.security.flaws:
+            day = brief_due(self.cfg.security.flaws_at, now, self.flaws_sent, until_hour=23)
+            if day:
+                self.flaws_sent = day
+                asyncio.create_task(self.flaws_refresh())  # two web calls: not in the tick
         if self.cfg.summary.enabled:
             day = brief_due(self.cfg.summary.at, now, self.summary_sent, until_hour=23)
             if day:
                 await self.send_summary(day)
+
+    async def flaws_refresh(self) -> dict:
+        """The daily known-flaw job: download the CISA list, ask OSV.dev about the programs the sentries report
+        (answers cached a day). A failure is logged and tried again tomorrow; findings use what is already saved."""
+        try:
+            now = time.time()
+            kev = await asyncio.to_thread(flaws.refresh_kev, self.cfg.db_path.parent, force=True)
+            reports = await self.store.read(security_store.latest)
+            cached = await self.store.read(flaws.load_cache)
+            fresh = await asyncio.to_thread(flaws.lookup_osv, flaws.packages(reports), cached, now=now)
+            await self.store.write(lambda c: flaws.save_cache(c, fresh, now))
+            out = {"kev": len(kev["entries"]), "looked_up": len(fresh)}
+            log.info("known-flaw lookups done", extra=out)
+            return out
+        except Exception as e:  # noqa: BLE001 - no connection, CISA down: tomorrow
+            log.warning("known-flaw lookups failed", extra={"why": str(e)[:200]})
+            return {"error": str(e)[:200]}
 
     async def run_health(self, push: bool = False) -> dict:
         """Ari's health check (health.py), kept as an event; the phone hears only when something is bad."""

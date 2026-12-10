@@ -493,6 +493,14 @@ class BackupConfig(_Strict):
     copy_to: str | None = None  # a folder on the PC, e.g. G:/ArgusBackups: the PC worker fetches each new backup
 
 
+class SecurityConfig(_Strict):
+    # Known flaws (Argus Sentry): once a day argusd downloads CISA's list of exploited flaws and asks OSV.dev about
+    # the program versions the sentries report. Off until you turn it on (it is meant for Calypso, the machine that
+    # runs argusd all day); only www.cisa.gov and api.osv.dev are ever contacted.
+    flaws: bool = False
+    flaws_at: str = Field("04:30", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # local time
+
+
 class PathsConfig(_Strict):
     allowed: list[Path] = Field(default_factory=list)
     blocked: list[Path] = Field(default_factory=list)
@@ -535,6 +543,7 @@ class Config(_Strict):
     summary: SummaryConfig = Field(default_factory=SummaryConfig)
     health: HealthConfig = Field(default_factory=HealthConfig)
     backup: BackupConfig = Field(default_factory=BackupConfig)
+    security: SecurityConfig = Field(default_factory=SecurityConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
 
     def model_post_init(self, _ctx) -> None:
