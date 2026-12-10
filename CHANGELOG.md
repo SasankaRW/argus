@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Ari:** "start the clock on ACME-7" starts Tracker's timer on that issue.
+
 - **Security:** findings now have a state (open, gone, dismissed), a plain explanation and a suggested fix written by the local model, and a new high or critical finding sends one phone message. You can dismiss a finding, and ask Ari whether your network is safe.
 
 - **Ari:** "start the clock on ACME-7", "start movie night", "what's on my phone screen" and "fill this in" go to the right place; harder asks in Ari's test set.

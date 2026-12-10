@@ -16,10 +16,16 @@ TOOLS = {n: {"does": d} for n, d in [
 
 
 def test_starting_a_timer_or_a_routine_is_not_opening_an_app():
-    assert straight_to(TOOLS, "start the clock on ACME-7") is None
+    assert straight_to(TOOLS, "start the clock on ACME-7") != ("open_app", {"name": "the clock on ACME-7"})
     assert straight_to(TOOLS, "start movie night") is None
     assert straight_to(TOOLS, "start work mode") is None
     assert straight_to(TOOLS, "open spotify") == ("open_app", {"name": "spotify"})  # apps still open at once
+
+
+def test_starting_the_clock_on_an_issue_is_trackers_timer():
+    assert straight_to(TOOLS, "start the clock on ACME-7") == ("issue_timer", {"key": "ACME-7"})
+    assert straight_to(TOOLS, "please start the timer for acme-12") == ("issue_timer", {"key": "ACME-12"})
+    assert straight_to(TOOLS, "start a timer for 10 minutes") is None  # the phone's timer: the model picks it
 
 
 def test_the_phone_screen_is_not_the_pc_screen():
