@@ -44,7 +44,6 @@
 .sec-ports { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sec-ports td { padding: 7px 4px; border-top: 1px solid #26262c; }
 .sec-ports td.mono { font-family: "Roboto Mono", Consolas, monospace; width: 80px; }
-.sec-udp { color: #a9a5ad; font-size: 11px; }
 .sec-exp { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 .sec-exp.all { background: #690005; color: #ffb4ab; }
 .sec-exp.lan { background: #5c4a12; color: #ffe08a; }

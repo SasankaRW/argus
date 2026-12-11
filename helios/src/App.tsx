@@ -8,7 +8,6 @@ import { Inspector } from "./Inspector";
 import { useArgus } from "./live";
 import { FitPad, MapView } from "./MapView";
 import type { Selection } from "./mapInfo";
-import { MapFull } from "./MapFull";
 import { CommandLayer, Layout, LayoutSwitch, loadLayout, saveLayout } from "./Desk";
 import { PhoneHeader, PhoneMore, PhoneOffline, PhoneTab, PhoneTabs, PhoneHome } from "./Phone";
 import { PhoneMap } from "./PhoneMap";
@@ -25,10 +24,11 @@ import { pref, setPref, setVoiceStatus, VoiceStatus, WakeListener } from "./voic
 import { ariFromEvents, ariSet, ariTell, earsPaused, loadEars } from "./ariState";
 import { PageBoundary, PageHead, pageMeta, PAGES, Skeleton, usePauseWhenHidden, Vitals } from "./kit";
 import { Palette, PaletteItem } from "./Palette";
-import { TransferPopup, TransfersView } from "./Transfers";
+import { TransferPopup } from "./Transfers";
 import { isMoving, useSendLive } from "./sendLive";
 
 // Pages load when first opened, so the first paint stays small.
+const MapFull = lazy(() => import("./MapFull").then((m) => ({ default: m.MapFull })));
 const AriHome = lazy(() => import("./AriView").then((m) => ({ default: m.AriHome })));
 const AriView = lazy(() => import("./AriView").then((m) => ({ default: m.AriView })));
 const InboxView = lazy(() => import("./Pages").then((m) => ({ default: m.InboxView })));
@@ -43,6 +43,7 @@ const RulesView = lazy(() => import("./RulesView").then((m) => ({ default: m.Rul
 const RunsView = lazy(() => import("./RunsView").then((m) => ({ default: m.RunsView })));
 const ShareView = lazy(() => import("./ShareView").then((m) => ({ default: m.ShareView })));
 const SecurityView = lazy(() => import("./Security").then((m) => ({ default: m.SecurityView })));
+const TransfersView = lazy(() => import("./TransfersView").then((m) => ({ default: m.TransfersView })));
 const VoiceTrain = lazy(() => import("./VoiceTrain").then((m) => ({ default: m.VoiceTrain })));
 
 const DESK_PAD: FitPad = { top: "160px", right: "376px", bottom: "150px", left: "90px" };  // between the floating bars, the attention row, tools, side panel and timeline
@@ -466,7 +467,7 @@ export function App() {
         {root !== "map" && <EventsPanel events={a.events} conn={a.conn} onSelect={setSel} />}
       </main>
       <Palette items={items} open={pal} onClose={() => setPal(false)} />
-      {mapFull}
+      {mapFull && <Suspense fallback={null}>{mapFull}</Suspense>}
       {heardBadge}
     </div>
   );

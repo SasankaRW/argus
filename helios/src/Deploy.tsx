@@ -5,14 +5,21 @@ import { ago } from "./format";
 // What the laptop runs and how its updater is doing (GET /deploy), as a few lines: the desktop's "Up ..." chip opens
 // them in a card, the phone shows them in Settings.
 
+// One poll shared by everything that shows it (the top bar's chip and Settings), however many are on screen.
+let shared: Deploy | null = null;
+const watchers = new Set<(d: Deploy) => void>();
+let poll: ReturnType<typeof setInterval> | undefined;
+const loadDeploy = () => api<Deploy>("/deploy").then((d) => { shared = d; watchers.forEach((f) => f(d)); }).catch(() => {});
+
 export function useDeploy(on = true): Deploy | null {
-  const [d, setD] = useState<Deploy | null>(null);
+  const [d, setD] = useState<Deploy | null>(shared);
   useEffect(() => {
     if (!on) return;
-    const load = () => api<Deploy>("/deploy").then(setD).catch(() => {});
-    load();
-    const id = setInterval(load, 30000);
-    return () => clearInterval(id);
+    watchers.add(setD);
+    if (shared) setD(shared);
+    if (watchers.size === 1) { loadDeploy(); poll = setInterval(loadDeploy, 30000); }
+    else if (!shared) loadDeploy();
+    return () => { watchers.delete(setD); if (!watchers.size) { clearInterval(poll); poll = undefined; } };
   }, [on]);
   return d;
 }

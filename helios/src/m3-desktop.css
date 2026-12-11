@@ -256,13 +256,6 @@
 .shell .pd-head h2, .shell .pd-title h2 { font-size: 26px; font-weight: 620; letter-spacing: -.5px; }
 .shell .sharegrid { gap: 18px; }
 .shell .devgrid { gap: 18px; }
-.shell .modt { background: #222227; border: 0; border-radius: 20px; }
-.shell .modt::after { content: none; }
-.shell .modt .modn b { text-shadow: none; }
-.shell .kstrip:not(.float) { border: 0; background: none; gap: 12px; overflow: visible; }
-.shell .kstrip:not(.float) .kc { border: 0; border-radius: 20px; background: var(--panel); padding: 12px 18px; box-shadow: var(--sn-edge); }
-.shell .kstrip:not(.float) .kc b { font: 600 22px var(--sans); text-shadow: none; }
-.shell .kl { font: 500 12.5px var(--sans); letter-spacing: .1px; text-transform: none; color: #c4c6d0; }
 .shell .sn-holds { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-start; justify-items: start; }
 .shell .sn-holds > .sn-btn { align-self: center; margin-top: 0; height: 44px; }
 .shell .sn-holdwrap { flex-direction: row; gap: 10px; }
