@@ -19,9 +19,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import ask as ask_mod
-from . import daily, logview
+from . import daily, logview, spotify_api
 from .config import PRIORITY_INTERACTIVE
 from .jobs import PluginPaused
+
+SPOTIFY_ONLY = {"queue_on_spotify", "spotify_now_playing"}  # offered only when spotify.client_id is set
 
 
 class ToolError(Exception):
@@ -71,11 +73,16 @@ class Tools:
         self.argus = argus
         self.job_json = job_json
         self.builtin: dict[str, Tool] = {t.name: t for t in self._builtins()}
+        # Plugin tools Spotify's web API does first; None back means "use the plugin as before" (spotify_api.py).
+        self.api_first: dict[str, Callable[[dict[str, Any]], Any]] = {
+            "play_on_spotify": spotify_api.play_tool, "media_control": spotify_api.media_tool}
 
     # -------------------------------------------------------------- the catalogue
 
     def all(self) -> dict[str, Tool]:
         out = dict(self.builtin)
+        if not self.argus.spotify.configured:  # the queue and what's-playing asks only exist with the API set up
+            out = {k: v for k, v in out.items() if k not in SPOTIFY_ONLY}
         for pid, p in sorted(self.argus.plugin_host.plugins.items()):
             for t in p.manifest.ari.tools:
                 out.setdefault(t.name, Tool(t.name, t.description, dict(t.input), list(t.required), t.risky,
@@ -91,11 +98,22 @@ class Tools:
 
     # -------------------------------------------------------------- running a tool outside a job (Ari's "yes", MCP)
 
+    async def via_api(self, tool: Tool, args: dict[str, Any]) -> Any:
+        """A plugin tool Spotify's API handles first (off the event loop: it is a slow web call): its answer, or None
+        to run the plugin's job as before."""
+        fn = self.api_first.get(tool.name)
+        if fn is None or tool.fn is not None or not self.argus.spotify.connected:
+            return None
+        return await asyncio.to_thread(fn, self.argus.spotify, args)
+
     async def run_now(self, name: str, args: dict[str, Any], wait: float = 45) -> Any:
         tool = self.get(name)
         args = check_args(tool, args or {})
         if tool.fn is not None:
             return await tool.fn(args)
+        done = await self.via_api(tool, args)
+        if done is not None:
+            return done
         job_id, _ = await self.enqueue(tool, args, parent=None, key=None)
         end = time.monotonic() + wait
         while time.monotonic() < end:
@@ -167,6 +185,9 @@ class Tools:
             "SELECT id, state, result, error FROM jobs WHERE dedupe_key = ? ORDER BY created_at DESC LIMIT 1",
             (f"tool:{key}",)).fetchone())
         if child is None:
+            done = await self.via_api(tool, args)  # first ask only: a clicking job already queued is never doubled
+            if done is not None:
+                return {"state": "done", "result": done}
             missing = await self.nobody_for(tool)
             if missing:  # no online worker can take it: say so now, rather than Ari waiting on it for ever
                 return {"state": "failed", "error": missing}
@@ -272,7 +293,18 @@ class Tools:
                     "hours_ago": round((time.time() - newest) / 3600, 1) if newest else None,
                     "copy_to": a.cfg.backup.copy_to}
 
+        async def spotify_queue(x: dict) -> Any:
+            return await asyncio.to_thread(spotify_api.queue_tool, a.spotify, x)
+
+        async def spotify_now(x: dict) -> Any:
+            return await asyncio.to_thread(spotify_api.now_tool, a.spotify, x)
+
         return [
+            Tool("queue_on_spotify", "Add a song to the end of Spotify's queue (\"add Famous to the queue\"); it "
+                 "plays after what's on now.",
+                 {"query": {"type": "string", "description": "the song, e.g. Famous by Kanye"}}, ["query"],
+                 fn=spotify_queue, for_mcp=False),
+            Tool("spotify_now_playing", "What is playing on Spotify right now.", fn=spotify_now, for_mcp=False),
             Tool("backup_status",
                  "Is the backup okay? Argus's own backups: how many, the newest and how many hours ago it was made.",
                  fn=backups),

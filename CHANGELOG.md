@@ -36,6 +36,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Security tab in Helios:** Argus's own checks, what to look at (serious first), each machine's ports with how exposed they are, and each plugin's connections. Fixes come next.
 
+- **Ari:** plays, pauses, skips and queues Spotify through its web API (Premium; sign in once at `/spotify/connect`), and still clicks the app when that isn't set up.
+
 - **Argus Sentry (part 1):** a small Rust program per machine reports ports, connections, networks and the firewall over a local channel (no network port); Argus keeps per-plugin network traffic and refused calls, scores the ports with YAML rules and checks that Argus itself isn't a risk (`/security/findings`). Read-only; the Security tab and fixes come next.
 
 - **Notes vault:** people, places, groups and things get their own small notes linked to the topics that mention them, so Obsidian's graph view shows what connects to what (coloured by kind); no separate canvas; area pages always list every topic.

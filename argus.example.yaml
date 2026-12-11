@@ -44,6 +44,12 @@ ari:
   whisper_model: small.en
   languages: [en]          # talk in other languages (Sinhala, a video) is ignored, not guessed at; [] = off
 
+spotify:
+  # play, pause, skip and queue through Spotify's web API instead of clicking the app (needs Premium): docs/setup.md
+  client_id:               # from your app at developer.spotify.com; empty = off, and the app is clicked as before
+  # redirect_uri:          # default <approvals.public_url or the address you opened>/spotify/callback
+  # device:                # part of the PC's name in Spotify (default: the only computer)
+
 eyes:
   # robot eyes on the cooler's screen (DeepCool LM360): pip install -e .[eyes], close DeepCool's app
   enabled: false
