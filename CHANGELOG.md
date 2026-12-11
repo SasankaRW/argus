@@ -46,6 +46,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Notes vault:** people, places, groups and things get their own small notes linked to the topics that mention them, so Obsidian's graph view shows what connects to what (coloured by kind); no separate canvas; area pages always list every topic.
 
+- **Power:** when your phone joins the home Wi-Fi and the PC is off, it asks "You're home. Wake the PC?" with one Wake button; it never wakes the PC by itself.
+
 - **Notes vault:** broad topics instead of one note per fact, no repeated sections, a busy note or an unanswered question never leaves a note stuck in the Inbox, related links only between close notes, and a vault map (Maps/Vault map.canvas) with each area in its own colour.
 
 - **Ari watches your mail:** important new mail comes to your phone at once with what it says; dates in it go into your Google Calendar; promotions are skipped (local model only). **Diary notes:** events, dates and prices from your diary are kept in Ari's memory (Helios > Ari > Memory). **Forms:** Ari fills them from what it knows about you and asks for the rest.

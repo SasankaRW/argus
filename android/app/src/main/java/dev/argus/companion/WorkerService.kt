@@ -10,6 +10,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -64,6 +68,10 @@ class WorkerService : Service() {
     private val inboxPause = Pause()
     private var lastText = "connecting…"
     private var netCallback: ConnectivityManager.NetworkCallback? = null
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var arriveId: String? = null
+    private var arriveAt = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -88,6 +96,7 @@ class WorkerService : Service() {
             }
             runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb) }
             netCallback = cb
+            if (Prefs(this).ready) watchWifi()
         }
         KeepAlive.schedule(this)
         return START_STICKY
@@ -100,8 +109,47 @@ class WorkerService : Service() {
         inboxLoop?.interrupt()
         liveLoop?.interrupt()
         runCatching { LiveNote.clear(this) }
+        wifiCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        main.removeCallbacksAndMessages(null)
         netCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         super.onDestroy()
+    }
+
+    /**
+     * The phone joined a Wi-Fi network: after a short wait (the address may not be set yet, and Wi-Fi flaps), tell Argus
+     * the phone's own address there. Not the network's name, so no location permission. Argus decides if it is home and
+     * whether to ask "Wake the PC?"; the phone never wakes anything itself.
+     */
+    private fun watchWifi() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val id = network.toString()
+                val now = System.currentTimeMillis()
+                if (!ArriveCore.shouldReport(arriveId, arriveAt, id, now)) return
+                arriveId = id
+                arriveAt = now
+                main.postDelayed({ reportArrival(cm, network) }, ArriveCore.DEBOUNCE_MS)
+            }
+        }
+        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        runCatching { cm.registerNetworkCallback(req, cb) }.onSuccess { wifiCallback = cb }
+    }
+
+    private fun reportArrival(cm: ConnectivityManager, network: Network) {
+        val props = cm.getLinkProperties(network) ?: return  // the network is gone again
+        val mine = ArriveCore.pickIpv4(props.linkAddresses.mapNotNull { a ->
+            a.address.hostAddress?.let { it to a.prefixLength }
+        }) ?: return
+        val prefs = Prefs(this)
+        thread(name = "argus-arrive", isDaemon = true) {
+            try {
+                Api(prefs.url, prefs.token).post("/phone/arrived",
+                    JSONObject().put("wifi_ip", mine.first).put("prefix", mine.second))
+            } catch (e: Exception) {
+                Log.w(TAG, "arrived: can't reach Argus", e)  // not retried: it's only a nicety
+            }
+        }
     }
 
     /** The notification inbox: what Argus has for the phone, shown as notifications, then acknowledged. */

@@ -525,6 +525,14 @@ any other job (a job already running finishes first). **Wake** sends Wake-on-LAN
 set `power.pc_mac` (from `ipconfig /all`, the wired card) and turn on Wake-on-LAN in the BIOS and the network
 card. It is useful once argusd runs on the laptop; while argusd runs on the PC, shutting the PC down stops Argus too.
 
+**Asking when you get home.** When the phone joins a Wi-Fi network, the app tells Argus only its own address there
+(not the network's name, no location permission), after a 20 second wait. If that address is inside one of the
+laptop's own home networks (or one listed in `power.home_networks`, CIDRs like `192.168.8.0/24`), the PC is off,
+`power.pc_mac` is set and you weren't asked in the last `power.arrive_prompt_cooldown_minutes` (120), the phone shows
+"You're home. Wake the PC?" with one **Wake** button. Argus never wakes the PC by itself on arrival: only that button
+(`POST /power/wake`) sends the packet. `power.arrive_prompt: false` turns the question off. `POST /phone/arrived`
+answers `{"prompted": false, "why": ...}` (not home, pc on, recently, off, no wake) when it stays quiet.
+
 **Wake doesn't work?** The packet goes out of each of the laptop's home-network cards to that network's broadcast
 (and to `power.wol_broadcast`), three times. The Power page then says whether the PC came online within about two
 minutes. If not, run `.\scripts\dev.ps1 wol-check` on the PC: it shows the MAC for `power.pc_mac` and whether the
