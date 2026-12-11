@@ -354,7 +354,7 @@ def test_the_reminders_check_and_the_schedule():
     assert "mentioned_on" in check(dy.Reminders(reminders=[dy.Reminder(text="x", mentioned_on="2026-01-01")]), None)
     manifest = (ROOT / "plugins" / "diary" / "plugin.yaml").read_text(encoding="utf-8")
     assert 'workflow: reminders, cron: "0 4 * * *"' in manifest
-    assert "workflows: [tell, read, rewrite, tidy, reminders, notes]" in manifest
+    assert "workflows: [tell, read, rewrite, tidy, reminders, notes, ari_notes]" in manifest
     assert "{workflow: notes, cron: \"20 * * * *\"}" in manifest
 
 

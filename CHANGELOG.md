@@ -50,6 +50,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Ari watches your mail:** important new mail comes to your phone at once with what it says; dates in it go into your Google Calendar; promotions are skipped (local model only). **Diary notes:** events, dates and prices from your diary are kept in Ari's memory (Helios > Ari > Memory). **Forms:** Ari fills them from what it knows about you and asks for the rest.
 
+- **Ari:** memory is sharper (a move replaces where you lived, copies don't pile up, "Friday" is kept with its date, vague facts are refused, facts said in the middle of a task are offered too) and Ari writes a note on each day (what it did, what came up, what it remembered), readable at `/ari/days` for Life Hub.
+
 - **Ari shows its work:** a lilac "Ari" cursor in Ari's browser, and a frame with a Take over button round the app window Ari works in. **Ari in your Chrome:** say "in my Chrome" and Ari works in a new window of your own Chrome (turn on chrome://inspect/#remote-debugging; Chrome asks each time).
 
 - **Ari's tabs:** the tabs in Ari's browser stay together in one purple "Ari" tab group (setting `group_tabs`, on by default).

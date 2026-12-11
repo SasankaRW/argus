@@ -41,7 +41,8 @@ WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", 
 
 # ------------------------------------------------------------------ Life Hub
 
-def call(ctx: Context, method: str, path: str, body: Any = None, missing_ok: bool = False) -> Any:
+def call(ctx: Context, method: str, path: str, body: Any = None, missing_ok: bool = False,
+         missing: Any = None) -> Any:
     base = str(ctx.config.get("lifehub_url") or "http://127.0.0.1:8081").rstrip("/")
     key = ctx.secrets.get("LIFEHUB_API_KEY")
     if not key:
@@ -52,7 +53,7 @@ def call(ctx: Context, method: str, path: str, body: Any = None, missing_ok: boo
     except OSError:
         raise PermanentError(f"Life Hub isn't answering at {base}") from None
     if status == 404 and missing_ok:
-        return None
+        return missing
     if status in (401, 403):
         raise PermanentError("Life Hub refused the key: LIFEHUB_API_KEY must equal API_KEY in lifehub/.env")
     if status == 404:
@@ -560,3 +561,46 @@ def notes(ctx: Context):
         cutoff = (today - dt.timedelta(days=DAYS_BACK + 2)).isoformat()
         ctx.store.set("noted", {k: v for k, v in done.items() if k >= cutoff})
     return {"days": len(todo), "kept": kept}
+
+
+# ------------------------------------------------------------------ Ari's own note on the day
+
+_NO_PAGE = object()
+
+
+def note_hash(day: dict) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps(day, sort_keys=True).encode()).hexdigest()[:16]
+
+
+@workflow(PLUGIN, "ari_notes")
+def ari_notes(ctx: Context):
+    """Sends Ari's note on today and yesterday to Life Hub (`PUT /api/ari-days/<date>`) when it changed. Off unless
+    `push_ari_notes` is on. A Life Hub without that page (404) is skipped quietly: logged once, tried again later."""
+    if not ctx.config.get("push_ari_notes"):
+        return {"skipped": "push_ari_notes is off"}
+    now = dt.datetime.now()
+    today = which_day("today", now, int(ctx.config.get("day_starts") or 4))
+    if ctx.dry_run:
+        return {"would_send": f"Ari's note for {today.isoformat()} and the day before", "dry_run": True}
+    sent: list[str] = []
+    done = dict((ctx.store.get("ari_sent", {}) if ctx.store is not None else {}) or {})
+    for day in (today - dt.timedelta(days=1), today):
+        iso = day.isoformat()
+        got = ctx.step(f"note {iso}", lambda iso=iso: ctx.tool("ari_day_note", {"day": iso}))
+        if got.get("updated_at") is None or done.get(iso) == note_hash(got):
+            continue
+        r = ctx.step(f"send {iso}", lambda got=got, iso=iso: call(ctx, "PUT", f"/api/ari-days/{iso}", got,
+                                                                   missing_ok=True, missing=_NO_PAGE) is _NO_PAGE)
+        if r:  # Life Hub has no page for it yet
+            if ctx.store is not None and not ctx.store.get("ari_page_missing"):
+                ctx.log.info("Life Hub has no ari-days page yet: Ari's day notes are not sent")
+                ctx.store.set("ari_page_missing", True)
+            return {"skipped": "Life Hub has no ari-days page yet", "sent": sent}
+        done[iso] = note_hash(got)
+        sent.append(iso)
+    if ctx.store is not None:
+        ctx.store.set("ari_page_missing", False)
+        ctx.store.set("ari_sent", dict(sorted(done.items())[-10:]))
+    return {"sent": sent}

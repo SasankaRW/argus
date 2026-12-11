@@ -24,6 +24,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..cron import next_run
+from ..events import insert_event
 from ..ids import new_id
 
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct|right|sounds good)\b",
@@ -256,6 +257,12 @@ def add_turn(conn: sqlite3.Connection, conv: str, role: str, text: str | None, *
                        " VALUES (?,?,?,?,?,?,?)",
                        (conv, role, text, action, json.dumps(pending) if pending else None, job_id, time.time()))
     return int(cur.lastrowid or 0)
+
+
+def turn_time(conn: sqlite3.Connection, turn_id: int) -> float | None:
+    """When a turn was said (None if it is gone)."""
+    r = conn.execute("SELECT created_at FROM ari_turns WHERE id = ?", (int(turn_id),)).fetchone()
+    return float(r[0]) if r else None
 
 
 def mark_corrected(conn: sqlite3.Connection, conv: str, text: str, now: float, within: float = 300) -> list[int]:
@@ -609,6 +616,11 @@ ARI_ABOUT_ITSELF = re.compile(r"\b(?:assist|help) you\b|\bas (?:an?|your) (?:ai|
                               r"^i can (?:also )?assist with\b", re.I)
 
 
+# What is never kept from a model's own pick (and never shown in Ari's day note): secrets, money, health.
+SENSITIVE = re.compile(r"\b(password|passcode|pin|otp|cvv|card|account number|bank|salary|loan|debt|diagnos|"
+                       r"medic|illness|sick)\w*|\d{6,}", re.I)
+
+
 def not_a_fact(fact: str) -> str | None:
     """Why this shouldn't be kept as a memory about the user, or None (Ari talking about itself, a question)."""
     f = " ".join(fact.split()).strip()
@@ -618,37 +630,207 @@ def not_a_fact(fact: str) -> str | None:
         return "that is about Ari, not the user: keep only what the user told you about themselves"
     if f.endswith("?"):
         return "a question, not a fact"
+    if _UNANCHORED.match(f):
+        return "doesn't say who or what it is about: name them (\"sister Nimali lives in Kandy\")"
+    if len(_content(f)) < 2:
+        return "too vague to be worth keeping: say what about whom"
     return None
+
+
+# A fact that starts with "he", "it", "that" ... can't be read later: who is "he"? (Also keeps what is stored about
+# other people to what the user said by name.)
+_UNANCHORED = re.compile(r"^(?:he|she|they|it|that|this|those|these|there)\b", re.I)
+# Words that turn a statement around ("likes tea" / "doesn't like tea").
+_NEG = re.compile(r"\b(?:not|no|never|none|don'?t|doesn'?t|didn'?t|can'?t|won'?t|isn'?t|aren'?t|cannot|no longer|"
+                  r"stopped|quit)\b", re.I)
+
+
+def _content(text: str) -> set[str]:
+    """The words that carry a fact: no stop words, negations or one- and two-letter words, plurals folded."""
+    out = set()
+    for w in re.findall(r"[\w']+", text.lower()):
+        if len(w) < 3 or w in _STOP or _NEG.fullmatch(w):
+            continue
+        out.add(w[:-1] if len(w) > 3 and w.endswith("s") else w)
+    return out
 
 
 def _words_of(text: str) -> set[str]:
     return {w for w in re.findall(r"\w+", text.lower()) if w not in _STOP}
 
 
-def remember(conn: sqlite3.Connection, fact: str) -> int:
-    """Keep a fact. A fuller wording of a fact already kept (every word of the old one is in the new one: "sister
-    Nimali lives in Kandy" -> "sister Nimali lives in Kandy with two cats") updates it instead of adding a near copy.
-    Anything else is a new memory: telling "brother Nimal lives in Galle" from an update of "brother Kasun lives in
-    Galle" takes more than shared words, so both are kept."""
-    fact = re.sub(r"\s+", " ", fact).strip().rstrip(".")[:500]
+# ------------------------------------------------------------------ dates in facts ("my exam is on Friday")
+
+_WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+_COUNTS = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+           "nine": 9, "ten": 10}
+_DATED = re.compile(r"\([A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4}\)")  # "(Fri 18 Dec 2026)": already resolved
+_WHEN = re.compile(
+    r"(?<!every )(?<!each )\b(?:(?P<mod>next|this|last|on|by|before|until|till)\s+)?(?P<wd>" + "|".join(_WEEKDAYS) +
+    r")\b|\b(?P<rel>day after tomorrow|tomorrow|tonight|today|yesterday)\b|"
+    r"\bin (?P<n>\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten) (?P<unit>day|week)s?\b", re.I)
+
+
+def _say_date(d: Any) -> str:
+    return f"{d:%a} {d.day} {d:%b %Y}"
+
+
+def resolve_dates(fact: str, at: float) -> tuple[str, str | None]:
+    """A fact said with a day that moves ("my exam is on Friday", "dentist tomorrow") gets the date it meant,
+    worked out from when it was said, kept next to the words: "my exam is on Friday (Fri 18 Dec 2026)". "Next
+    Friday" is the Friday of next week, a plain or "this" Friday the first one on or after the day it was said, "last"
+    one before it. "Every Sunday" is left alone. Returns (the fact, the first date as YYYY-MM-DD or None); a fact
+    that already has a date in brackets is returned as it is."""
+    if _DATED.search(fact):
+        return fact, None
+    today = datetime.fromtimestamp(at).date()
+    first: list[str] = []
+
+    def date_of(m: re.Match) -> Any:
+        if m.group("wd"):
+            want = _WEEKDAYS.index(m.group("wd").lower())
+            mod = (m.group("mod") or "").lower()
+            ahead = (want - today.weekday()) % 7
+            if mod == "last":
+                return today - timedelta(days=(today.weekday() - want) % 7 or 7)
+            if mod == "next":
+                return today + timedelta(days=7 - today.weekday() + want)  # that day in the week after this one
+            return today + timedelta(days=ahead)
+        rel = (m.group("rel") or "").lower()
+        if rel:
+            return today + timedelta(days={"day after tomorrow": 2, "tomorrow": 1, "yesterday": -1}.get(rel, 0))
+        n = m.group("n").lower()
+        count = int(n) if n.isdigit() else _COUNTS[n]
+        return today + timedelta(days=count * (7 if m.group("unit").lower() == "week" else 1))
+
+    def mark(m: re.Match) -> str:
+        d = date_of(m)
+        first.append(d.isoformat())
+        return f"{m.group(0)} ({_say_date(d)})"
+
+    out = _WHEN.sub(mark, fact)
+    return out, (first[0] if first else None)
+
+
+def memory_kind(fact: str) -> str:
+    """What a memory is: "style" (how to talk to them), "diary" (a note from the diary), "event" (it has a date
+    worked out from when it was said) or a plain "fact"."""
+    if fact.startswith(STYLE):
+        return "style"
+    if fact.startswith(DIARY):
+        return "diary"
+    return "event" if _DATED.search(fact) else "fact"
+
+
+REPLACED = "ari.memory_replaced"  # the event kept when a newer fact replaces an older one
+DIARY = "From my diary"  # how the diary plugin starts the memories it adds
+
+
+# ------------------------------------------------------------------ one memory per thing
+
+# "I live in Colombo", "I moved to Kandy", "sister Nimali works at the bank", "my car is a Toyota": a fact is about
+# someone's one place, one job, one favourite, one car: a newer one for the same someone and thing replaces the older.
+_FILLER = {"i", "i'm", "im", "i've", "ive", "we", "just", "recently", "now", "also", "have", "has", "am", "'ve", "'m",
+           "still", "currently", "my", "our", "the"}
+_SLOT_HOME = re.compile(r"^(?P<who>.*?)\b(?:live|lives|living|stay|stays|staying|moved|relocated|based)\s+"
+                        r"(?:to|in|at|near)\s+(?P<val>.+)$", re.I)
+_SLOT_WORK = re.compile(r"^(?P<who>.*?)\b(?:work|works|working|worked)\s+(?:at|for)\s+(?P<val>.+)$", re.I)
+_SLOT_FAV = re.compile(r"^(?P<who>.*?)\bfavou?rite\s+(?P<what>\w+(?:\s\w+)?)\s+(?:is|are)\s+(?P<val>.+)$", re.I)
+_ONE_OF = ("car", "bike", "phone", "laptop", "job", "address", "birthday", "boss", "flight", "exam", "appointment",
+           "interview", "deadline", "meeting")
+_SLOT_MY = re.compile(r"^(?P<who>)my\s+(?P<what>" + "|".join(_ONE_OF) + r")\s+(?:is|will be|are)\s+(?P<val>.+)$",
+                      re.I)
+
+
+_NOT_NOW = re.compile(r"\b(?:want|wants|wish|hope|plan|planning|going|would|could|might|dream|like|thinking|if|when|"
+                      r"used|once|was|were)\b", re.I)
+
+
+def slot_of(fact: str) -> tuple[str, str, str] | None:
+    """(who, thing, value) when a fact is about one person's one place, job, favourite, car, ...: ("self", "home",
+    "kandy"), ("sister nimali", "work", "the bank"). None when it is anything else."""
+    f = " ".join(fact.split())
+    for rx, thing in ((_SLOT_HOME, "home"), (_SLOT_WORK, "work"), (_SLOT_FAV, None), (_SLOT_MY, None)):
+        m = rx.match(f)
+        if not m:
+            continue
+        val = m.group("val").strip(" .!,")
+        if rx is _SLOT_HOME and re.search(r"\b(?:moved|relocated)\b", f, re.I) \
+                and not val[:1].isupper():
+            continue  # "moved to a new team": not a place
+        who_words = [w for w in re.findall(r"[\w']+", m.group("who").lower()) if w not in _FILLER]
+        who = " ".join(who_words) or "self"
+        what = thing or (f"favourite {m.group('what').lower()}" if rx is _SLOT_FAV else m.group("what").lower())
+        if _NEG.search(m.group("who")) or _NOT_NOW.search(m.group("who")):
+            return None
+        return who, what, " ".join(sorted(_content(val))) or val.lower()
+    return None
+
+
+def relation(old: str, new: str) -> str:
+    """How a new fact stands to one already kept: "same" (nothing new: keep the old), "fuller" (the old one's words
+    are all in it: it replaces the old), "update" (about the same thing but it changed: "I moved to Kandy" after
+    "I live in Colombo", "likes tea" after "doesn't like tea": it replaces the old) or "different"."""
+    if old.lower() == new.lower():
+        return "same"
+    if memory_kind(old) in ("style", "diary") or memory_kind(new) in ("style", "diary"):
+        if memory_kind(old) != memory_kind(new):
+            return "different"
+    a, b = slot_of(old), slot_of(new)
+    if a and b and a[:2] == b[:2]:
+        va, vb = set(a[2].split()), set(b[2].split())
+        return "same" if va == vb else "fuller" if va < vb else "same" if vb < va else "update"
+    ca, cb = _content(old), _content(new)
+    if not ca or not cb:
+        return "different"
+    overlap = len(ca & cb) / len(ca | cb)
+    if ca == cb and len(_NEG.findall(old)) % 2 == len(_NEG.findall(new)) % 2:
+        return "same"
+    if len(_NEG.findall(old)) % 2 != len(_NEG.findall(new)) % 2:  # one says it, the other says the opposite
+        return "update" if overlap >= 0.6 else "different"
+    if ca <= cb and len(cb) >= 3:
+        return "fuller"
+    if cb <= ca and len(cb) >= 3:
+        return "same"
+    return "same" if overlap >= 0.85 else "different"
+
+
+def remember(conn: sqlite3.Connection, fact: str, at: float | None = None) -> int:
+    """Keep a fact (`at`: when it was said, to work out "Friday" and "tomorrow"; now by default). Days that move are
+    given their date ("dentist tomorrow (Sat 19 Dec 2026)"). Against what is already kept:
+    - the same thing again, or one that adds nothing new, only refreshes the old memory;
+    - a fuller wording of an old one ("sister Nimali lives in Kandy" -> "... with two cats") replaces it in place;
+    - one that changes an old one ("I moved to Kandy" after "I live in Colombo", "my exam is on Monday" after
+      "my exam is on Friday", "likes tea" after "doesn't like tea") is kept as the new memory and the old one goes
+      (a place, a job, a favourite, a car or "doesn't ..." for the same person; not "brother Nimal" for "brother
+      Kasun": other names are other people);
+    - anything else is a new memory."""
     now = time.time()
-    row = conn.execute("SELECT id FROM ari_memory WHERE lower(fact) = lower(?)", (fact,)).fetchone()
-    if row:
-        conn.execute("UPDATE ari_memory SET updated_at = ? WHERE id = ?", (now, row[0]))
-        return int(row[0])
-    new = _words_of(fact)
-    for old in recall(conn, fact, 5) if len(new) >= 3 else []:
-        have = _words_of(old["fact"])
-        if have and have <= new and not _kinds_differ(old["fact"], fact):
+    fact = re.sub(r"\s+", " ", fact).strip().rstrip(".")[:500]
+    if memory_kind(fact) in ("fact", "event"):  # style memories and diary notes have no day that moves
+        fact, _ = resolve_dates(fact, at if at is not None else now)
+    stale: list[tuple[int, str, str]] = []
+    kind = memory_kind(fact)
+    for old in conn.execute("SELECT id, fact FROM ari_memory ORDER BY updated_at DESC").fetchall():
+        was = memory_kind(old["fact"])
+        if was != kind and {was, kind} - {"fact", "event"}:  # a diary note or a style memory is never changed or
+            continue  # replaced by a fact about you, nor the other way round
+        rel = relation(old["fact"], fact)
+        if rel == "same":
+            conn.execute("UPDATE ari_memory SET updated_at = ? WHERE id = ?", (now, old["id"]))
+            return int(old["id"])
+        if rel == "fuller":
             conn.execute("UPDATE ari_memory SET fact = ?, updated_at = ? WHERE id = ?", (fact, now, old["id"]))
             return int(old["id"])
+        if rel == "update":
+            both = slot_of(old["fact"]) and slot_of(fact)
+            stale.append((int(old["id"]), old["fact"], "slot" if both else "opposite"))
+    for mid, was, rule in stale:  # not lost silently: an event says what went (kept 90 days), to put back by hand
+        conn.execute("DELETE FROM ari_memory WHERE id = ?", (mid,))
+        insert_event(conn, now, REPLACED, src="ari", dst="argus", data={"id": mid, "old": was, "new": fact,
+                                                                         "rule": rule})
     cur = conn.execute("INSERT INTO ari_memory (fact, created_at, updated_at) VALUES (?,?,?)", (fact, now, now))
     return int(cur.lastrowid or 0)
-
-
-def _kinds_differ(a: str, b: str) -> bool:
-    """One is a style memory ("How to talk to them: …") and the other isn't: never merged."""
-    return a.startswith(STYLE) != b.startswith(STYLE)
 
 
 def doubtful(conn: sqlite3.Connection) -> list[dict[str, Any]]:

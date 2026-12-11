@@ -26,6 +26,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .. import thread as thread_mod
+from ..ari import ari as ari_facts
 from ..ari.ari import not_a_fact
 from ..ari.task_report import TASK_TOOLS, task_actions, task_report
 from ..expressive import tidy
@@ -132,21 +133,37 @@ def finished_part(text: str) -> str:
     return text[:ends[-1]].strip() if ends else ""
 
 
-SENSITIVE = re.compile(r"\b(password|passcode|pin|otp|cvv|card|account number|bank|salary|loan|debt|diagnos|"
-                       r"medic|illness|sick)\w*|\d{6,}", re.I)
-
-
-def worth_keeping(fact: str, known: list[dict]) -> str:
-    """The fact to offer to remember, or "": short, not secret-looking or sensitive, not known already."""
+def worth_keeping(fact: str, known: list[dict], at: float | None = None) -> str:
+    """The fact to offer to remember, or "": short, not secret-looking or sensitive, a fact about the user or someone
+    they name, not known already (a change to one that is known is worth keeping: "I live in Kandy" after "I live in
+    Colombo"). A day that moves ("Friday", "tomorrow") gets its date, worked out from `at` (when it was said)."""
     f = " ".join(fact.split()).strip().rstrip(".")
-    if not (8 <= len(f) <= 160) or SENSITIVE.search(f) or not_a_fact(f):
+    if not (8 <= len(f) <= 160) or ari_facts.SENSITIVE.search(f) or not_a_fact(f):
         return ""
-    words = set(re.findall(r"\w+", f.lower()))
-    for k in known:
-        kw = set(re.findall(r"\w+", str(k.get("fact", "")).lower()))
-        if words and len(words & kw) / len(words) >= 0.7:
-            return ""
+    f = ari_facts.resolve_dates(f, at if at is not None else time.time())[0]
+    if any(ari_facts.relation(str(k.get("fact", "")), f) == "same" for k in known):
+        return ""
     return f
+
+
+# What a person says about themselves in plain words, caught in code so a lasting fact isn't lost when the model
+# (busy with a tool) leaves "remember" empty: where they live, where they work, a date they gave.
+_SAID_FACT = re.compile(
+    r"\b(?P<f>(?:I(?:'m| am)? (?:just |recently )?(?:live|moved|work|stay) (?:in|to|at|for) [A-Z][\w' -]{1,40}?|"
+    r"I (?:live|work) (?:in|at|for) [\w' -]{2,40}?|"
+    r"[Mm]y (?:exam|appointment|flight|interview|deadline|meeting|birthday|car|phone|laptop|job) "
+    r"(?:is|will be) [\w' :,.-]{2,50}?))(?=[.!?;,]|\s+(?:and|but|so)\b|$)")
+_QUESTION = re.compile(r"^\W*(?:do|does|did|am|is|are|where|what|when|how|why|who|which|can|could|should|will)\b", re.I)
+
+
+def stated_fact(text: str) -> str:
+    """A lasting fact the user stated about themselves in `text` ("I moved to Kandy last week" -> "I moved to
+    Kandy"), or "". Never from a question."""
+    t = " ".join(text.split())
+    if t.endswith("?") and _QUESTION.match(t):
+        return ""
+    m = _SAID_FACT.search(t)
+    return m.group("f").strip() if m else ""
 
 
 HARD = re.compile(r"\b(why|explain|compare|plan|analy[sz]e|summari[sz]e|write|draft|difference|pros and cons|"
@@ -1350,13 +1367,41 @@ def think(ctx: Context):
         mine, why = for_me(ctx, text)
         if not mine:  # the TV, a call, someone else: no answer, and argusd drops the words from the chat
             return {"reply": "", "ignored": True, "why": why, "used": [], "thread": ctx.input.get("thread")}
-    out = _think(ctx, text)
+    held: list[str] = []  # what the model said to remember while it was busy with a tool
+    out = _think(ctx, text, held)
+    _offer_fact(ctx, out, text, held)
     out["thread"] = thread_mod.update(ctx.input.get("thread"), message=text, out=out,
                                       topic=str(out.pop("topic", "") or ""))
     return out
 
 
-def _think(ctx: Context, text: str) -> dict[str, Any]:
+def _offer_fact(ctx: Context, out: dict[str, Any], text: str, held: list[str]) -> None:
+    """A lasting fact in a message that was about something else ("play Famous, I live in Kandy now") still gets
+    its "Want me to remember that?": from what the model noted while it worked, else spotted in the words
+    themselves. Not when Ari already asks something, or when something private was used in the chat."""
+    if out.get("pending") or out.get("ignored") or not str(out.get("reply") or "").strip():
+        return
+    if any(u.get("private") for u in out.get("used") or []) or str(out["reply"]).rstrip().endswith("?"):
+        return
+    when = _said_at(ctx.input.get("now"))
+    known = ctx.input.get("you_remember") or []
+    for cand in [*held, stated_fact(text)]:
+        fact = worth_keeping(cand or "", known, when)
+        if fact:
+            out["reply"] = f"{out['reply']} Want me to remember that?".strip()
+            out["pending"] = {"kind": "remember", "fact": fact}
+            return
+
+
+def _said_at(now: Any) -> float | None:
+    """When the message was said, from the job's "now" ("Friday 11 December 2026, 21:30"); None if it won't parse."""
+    try:
+        return time.mktime(time.strptime(str(now), "%A %d %B %Y, %H:%M"))
+    except ValueError:
+        return None
+
+
+def _think(ctx: Context, text: str, held: list[str] | None = None) -> dict[str, Any]:
     thread = thread_mod.brief(ctx.input.get("thread"))
     about = thread_mod.words(ctx.input.get("thread")) if thread else ""
     every = {t["name"]: t for t in ctx.input.get("tools") or []}
@@ -1458,7 +1503,7 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
         try:
             c = ctx.step("chat", chat)
             reply = tidy(no_helpdesk(spoken(c["reply"])), c.get("mood") or "")
-            fact = worth_keeping(c.get("remember") or "", base["you_remember"])
+            fact = worth_keeping(c.get("remember") or "", base["you_remember"], _said_at(base["now"]))
             if fact:
                 return {"reply": f"{reply} Want me to remember that?", "used": [], "tier": c.get("tier"),
                         "pending": {"kind": "remember", "fact": fact}}
@@ -1570,6 +1615,8 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
             if done:
                 return {"reply": _so_far(done), "error": str(e)[:200], "used": done}
             return {"reply": "Sorry, I couldn't work that out just now.", "error": str(e)[:200], "used": done}
+        if s.get("remember") and held is not None:
+            held.append(str(s["remember"]))  # said with a tool: offered with the final answer
         if s["tool"]:
             t = tools[s["tool"]]
             # after web text came in, anything that does something waits for the user's yes (a page can't drive Ari)
@@ -1624,7 +1671,7 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
                     return {"reply": spoken(s["reply"]), "used": done}
                 return {"reply": "That needs the internet, and I can't reach Claude right now.", "used": done}
         reply = tidy(no_helpdesk(spoken(s["reply"])), s.get("mood") or "")
-        fact = worth_keeping(s.get("remember") or "", base["you_remember"])
+        fact = worth_keeping(s.get("remember") or "", base["you_remember"], _said_at(base["now"]))
         if fact:  # Ari offers to remember it; your yes saves it
             return {"reply": f"{reply} Want me to remember that?".strip(), "used": done, "tier": s.get("tier"),
                     "pending": {"kind": "remember", "fact": fact}, "topic": s.get("topic") or ""}
