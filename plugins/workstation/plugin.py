@@ -726,6 +726,7 @@ def fill(ctx: Context):
     filled = int(out.get("steps") or 0)
     if out.get("done"):
         return {"done": True, "window": got["title"], "filled": filled,
+                "trace": out.get("trace") or [],
                 "answer": (out.get("answer") or "Filled it in.") + " Check it, then press the button yourself."}
     return {**out, "window": got["title"]}
 

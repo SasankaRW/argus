@@ -271,6 +271,12 @@ daily cap.
     with window messages. An app that lists almost no controls is looked at: its picture, with a numbered box on
     each control it knows, goes to the vision tier (V1, local only; never saved, never to Claude), which picks a
     box, or a point when there's no box.
+  - **What Ari says when a task ends** (a website, your Chrome, an app, "fill this form"): it is written in code
+    from the task's steps, not by a model. One or two short sentences: what it did in a few plain words ("I opened
+    shop.example, searched and sorted the results"), then what it found, or how far it got and why it stopped, or
+    that it handed the window over and why. It never repeats what was typed, ids or web addresses with a query
+    ("filled in the form"). The fuller version (up to six actions and the whole answer) is in the job's result
+    as `text`.
   - **When Ari needs you** (a detail, a choice, a yes for Buy, a hint when stuck): it says so out loud and shows
     a box under the island with a text field, the choices as buttons, or Yes / No (also in Helios and on the
     phone). The task waits on that step and carries on when you answer. Stuck twice on the same step, it shows
