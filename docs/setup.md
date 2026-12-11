@@ -340,7 +340,10 @@ daily cap.
   aren't taken as questions (Ari's own voice doesn't count as the PC playing). After Ari asks "Shall I?", a plain
   yes or no always counts; after any other question ("How was your day?"), your answer counts however long it is.
   "Give me a moment" or "one sec" keeps Ari listening for the rest (45 s). Ari knows when you've
-  finished a sentence rather than just paused (Smart Turn, an 8 MB model taken once from PyPI and checked; Silero
+  finished a sentence rather than just paused, and waits longer when your last words sound unfinished ("and",
+  "remind me to", "can you", a comma: `ari.wait_at_pauses` times the usual silence, never more than `ari.wait_max_s`;
+  uses the live words). It only counts as interrupting when you talk over Ari for `ari.barge_in_ms` (500) in a
+  row, so coughs, clicks and a quick "mm" or "yeah" don't stop it (Smart Turn, an 8 MB model taken once from PyPI and checked; Silero
   VAD from faster-whisper). Answers are spoken a sentence at a time, with a soft pulse while Ari thinks.
   Headphones make interrupting easiest; with speakers, Ari learns how loud its own echo is.
 - **Your words** (`ari.vocabulary`, `ari.heard_as`): Whisper is given the names to expect (yours, the people and

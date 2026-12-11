@@ -529,13 +529,17 @@ def live(cfg, client: AriClient, wake_t: Callable, cmd_t: Callable, device,
             if not player.busy:
                 player.thinking(False)
 
-    talk = vl.Talk(turns=vl.Turns(finished=finished), transcribe=cmd_t, transcribe_wake=wake_t, wake_rest=wake_rest,
+    turns = vl.Turns(finished=finished, barge_s=cfg.ari.barge_in_ms / 1000, open_factor=cfg.ari.wait_at_pauses,
+                     open_max_s=cfg.ari.wait_max_s)
+    talk = vl.Talk(turns=turns, transcribe=cmd_t, transcribe_wake=wake_t, wake_rest=wake_rest,
                    ask=ask, player=player, report=client.state, chime=lambda: player.cue(vl.chime_samples(), RATE),
                    idle_s=float(cfg.ari.talk_idle_s), on_false_barge=gate.fooled,
                    live_words=wake_t if cfg.ari.live_words else None, show=client.state, ask_async=True,
                    join_gap_s=vl.JOIN_GAP_S, cancel=client.cancel,
                    quiet=lambda: MIC["busy"] is not None, follow_ok=follow_ok, language=lang_t,
                    on_ignored=client.ignored, on_answered=client.answered)
+    if cfg.ari.live_words:  # the words so far tell a pause mid-sentence from the end of a request
+        talk.turns.words = lambda: talk.live_text
     keeper = NoticeKeeper()  # important news: said now, or kept and said when you're back
     voc_at = [time.monotonic()]
 
