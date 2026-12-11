@@ -115,6 +115,23 @@ Logs live in `logs\` (argus.log, worker.log, ollama.log; a `-crash.log` appears 
 .\scripts\dev.ps1 classify  # a model job with an escalation T1 -> T2
 ```
 
+### Look at every Helios page
+
+```powershell
+python scripts\helios_shots.py --out shots     # a throwaway Argus with demo data, then Helios in a browser
+python scripts\helios_shots.py --only inbox    # one page
+python scripts\helios_shots.py --base-url http://127.0.0.1:8600 --token <token>   # the running Argus, read-only
+```
+
+It visits every Helios page at desktop (1440x900) and phone (412x915, touch) sizes and saves `shots\desktop\<page>.png` and
+`shots\phone\<page>.png`, plus `report.md` (one row per page and size) and `index.html` (every shot on one page, the
+problems under each). A page fails on a console or uncaught error, a blank main area, sideways scroll on the phone, a
+broken image, a bundled font that did not load, or any request outside Argus (font and icon CDNs). The exit code is 1 when
+any page failed. The throwaway server uses a temp folder, a new database, no phone and no model, and is always stopped
+at the end. With `--base-url` every request that is not a GET is blocked, so no button can change anything. It uses
+Playwright's Chromium (or the newest one already installed); it installs nothing. Add new Helios routes to `PAGES` in
+the script: `tests/test_helios_shots.py` fails when a route has no page.
+
 ## 10. Turn on the plugins
 
 Each plugin starts in dry-run: it shows what it would do (Runs page in Helios) and changes nothing.
