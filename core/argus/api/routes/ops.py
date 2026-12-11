@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ... import complogs, daily, logview
+from ... import complogs, daily, logview, workstation_scores
 from ._deps import Deps
 
 
@@ -32,6 +32,11 @@ def build_router(deps: Deps) -> APIRouter:
     async def get_time_saved(days: int = Query(7, ge=1, le=366)) -> dict:
         """What the plugins saved you: total, per plugin, per day."""
         return await argus.store.read(lambda c: daily.time_saved(c, time.time(), days))
+
+    @router.get("/workstation/scores", dependencies=guarded)
+    async def get_workstation_scores(days: int = Query(7, ge=1, le=90)) -> dict:
+        """How Ari's Workstation tasks went: the newest 50 (done, partly, failed), counts per outcome and workflow."""
+        return await argus.store.read(lambda c: workstation_scores.summary(c, time.time(), days))
 
     @router.post("/brief", dependencies=guarded)
     async def brief_now() -> dict:

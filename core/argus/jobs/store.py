@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from .. import workstation_scores
 from ..config import PRIORITY_INTERACTIVE, JobsConfig
 from ..cron import in_window, window_opens
 from ..db import Store
@@ -198,6 +199,13 @@ class JobStore:
     ) -> Job:
         if dst not in ALLOWED[job.state]:
             raise InvalidTransition(f"job {job.id}: {job.state} -> {dst} is not allowed")
+        try:
+            outcome = self._score(conn, job, dst, now, fields)
+        except Exception as e:  # noqa: BLE001  # boundary: a score must never stop a job from finishing
+            log.warning("could not score a workstation task", extra={"job": job.id, "error": str(e)[:200]})
+            outcome = None
+        if outcome:
+            event_data = {**(event_data or {}), "outcome": outcome}
         fields["state"] = dst.value
         fields["updated_at"] = now
         cols = ", ".join(f"{k} = ?" for k in fields)
@@ -242,6 +250,24 @@ class JobStore:
                 self._event(conn, now, "ari.state", job, data={
                     "phase": "done", "text": (reply or "Sorry, I couldn't answer that just now.")[:300]})
         return self._get(conn, job.id)
+
+    def _score(self, conn: sqlite3.Connection, job: Job, dst: JobState, now: float, fields: dict[str, Any]
+               ) -> str | None:
+        """A Workstation task that finished (done or dead) is scored (done, partly, failed): its row is kept in this
+        transaction and the outcome is put into the job's result, so Helios's job view can show it."""
+        if job.plugin != workstation_scores.PLUGIN or dst not in (S.SUCCEEDED, S.DEAD):
+            return None
+        raw = fields.get("result")
+        try:
+            result = json.loads(raw) if raw else None
+        except ValueError:
+            result = None
+        error = fields.get("error") if dst is S.DEAD else None
+        outcome = workstation_scores.record(conn, now, job_id=job.id, workflow=job.workflow, task_input=job.input,
+                                            result=result, error=error or ("failed" if dst is S.DEAD else None))
+        if outcome and isinstance(result, dict):
+            fields["result"] = _dumps({**result, "outcome": outcome})
+        return outcome
 
     def _check_lease(self, job: Job, worker: str, now: float) -> None:
         if job.state not in LEASED_STATES or job.lease_owner != worker:
