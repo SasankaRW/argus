@@ -319,6 +319,33 @@ def game_watch(url: str, token: str | None, children: list[Child]) -> Any:
 LOCK_PORTS = {"main": 8617, "desk": 8618, "child": 8616}  # one supervisor per mode on a machine
 
 
+def heat_guard(url: str, token: str | None, cfg: Any) -> Any:
+    """The PC's heat guard (power.heat_guard; on with its defaults when there is no argus.yaml here)."""
+    from .devices import heat_guard as hg
+
+    settings = hg.GuardSettings.from_config(getattr(getattr(cfg, "power", None), "heat_guard", None))
+    if settings.mode == "off":
+        return None
+    log.info("heat guard on", extra={"mode": settings.mode, "watch_minutes": settings.watch_minutes})
+    return hg.HeatGuard(settings, hg.SystemSensors(DESK_INPUT), lambda body: api_call(url, token, "/power/heat", body),
+                        hg.shut_down_now, boot_time=hg.boot_time(),
+                        kept=lambda: bool((api_call(url, token, "/power/heat") or {}).get("keep")))
+
+
+DESK_INPUT = ROOT / "logs" / "desk-input.json"  # the desk supervisor's "idle for N s", for the heat guard
+
+
+def desk_input_tick() -> None:
+    """In your session: say how long you've been away from the keyboard (the boot-time heat guard can't see it)."""
+    from .devices import heat_guard as hg
+
+    try:
+        DESK_INPUT.parent.mkdir(parents=True, exist_ok=True)
+        hg.write_desk_input(DESK_INPUT, hg.user_idle_seconds(), time.time())
+    except OSError as e:
+        log.info("could not write the desk input file", extra={"error": str(e)[:120]})
+
+
 def only_one(port: int):
     """Hold a local port for as long as this supervisor runs; None when another one already holds it."""
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -420,15 +447,20 @@ def main(argv: list[str] | None = None) -> int:
     last_look = time.monotonic()
     games = None if args.child else game_watch(args.url, token, children)
     game_at = 0.0
+    desk_at = 0.0
     keeper = None
+    guard = None
     if not args.desk_only and not args.no_worker and not args.child:  # the PC with the GPU worker: Ollama must be up
+        cfg = None
         try:
             from .config import load_config
 
-            keeper = OllamaKeeper(os.environ.get("ARGUS_OLLAMA_URL") or load_config(ROOT / "argus.yaml").ollama.url,
+            cfg = load_config(ROOT / "argus.yaml")
+            keeper = OllamaKeeper(os.environ.get("ARGUS_OLLAMA_URL") or cfg.ollama.url,
                                   paused=lambda: bool((api_call(args.url, token, "/ari/game") or {}).get("on")))
         except (*_CONFIG_ERRORS, AttributeError) as e:  # no config here: nothing to keep
             log.info("not watching Ollama", extra={"error": str(e)[:120]})
+        guard = heat_guard(args.url, token, cfg)
     try:
         while True:
             for c in children:
@@ -443,6 +475,14 @@ def main(argv: list[str] | None = None) -> int:
                     games.tick()
                 except Exception as e:  # noqa: BLE001  # boundary: GameWatch probes GPUs and processes; never stop supervising for this
                     log.warning("game mode check failed", extra={"error": str(e)[:200]}, exc_info=True)
+            if args.desk_only and time.monotonic() - desk_at >= 5:
+                desk_at = time.monotonic()
+                desk_input_tick()
+            if guard is not None:
+                try:
+                    guard.tick()
+                except Exception as e:  # noqa: BLE001  # boundary: a sensor hiccup must never stop supervising
+                    log.warning("heat guard check failed", extra={"error": str(e)[:200]}, exc_info=True)
             if time.monotonic() - last_look >= args.interval:
                 last_look = time.monotonic()
                 if keeper is not None:

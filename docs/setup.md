@@ -524,6 +524,19 @@ the laptop while the PC is off (a permanent neighbour entry, set again whenever 
 wake check (`GET /power`, and the "wake-on-lan sent" log line) says `direct: kept` when that's in place. A cable
 from the laptop to the router works too.
 
+**The heat guard (a safety net for the dust cover).** For 45 minutes after the PC boots or wakes from sleep, its
+supervisor watches the CPU and GPU temperatures. If they climb while the PC is idle (low load, nobody at the keyboard),
+the phone gets an urgent message and the PC shuts down 2 minutes later (then Windows' own 60 s notice; `shutdown /a`
+stops that). Tap **Keep it on** in the message, or touch the mouse or keyboard, to cancel it; once someone uses the PC,
+the guard stands down until the next wake. The boot-time supervisor can't see your keyboard (it runs outside your
+Windows session), so the supervisor in your session writes how long you've been idle to `logs/desk-input.json` every
+5 s; when you aren't signed in, nobody counts as being at the PC. Too hot means over `cpu_limit_c` (85) or `gpu_limit_c` (80) on two idle readings in a row, or a climb of
+`climb_c` (15 °C) within `climb_minutes` (10) to at least 60 °C. It works without Calypso: the shutdown still
+happens, only the phone message is lost. Settings are under `power.heat_guard` (`mode: on`, `watch` for the message
+only, or `off`). The GPU temperature comes from nvidia-smi. Windows has no CPU temperature for programs on most
+desktops: run [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) at sign-in (as
+administrator) and the guard reads its CPU sensor too; without it the guard goes by the GPU alone.
+
 ## Laptop power buttons
 
 Helios > Power > **The laptop**: **Restart Argus**, **Restart** and **Shut down** (both a minute ahead, with
