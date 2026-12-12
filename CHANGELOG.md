@@ -94,6 +94,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Argus Send (phone):** the Android app receives files into Download/Argus and sends from the share sheet ("Send to Calypso" / "Send to PC") over the LAN or Tailscale, with resume and a queue. App 1.3.
 
+- **Watchers:** a new `peek` workflow reads a shop link once (name, price, currency, stock) without watching it, for Life Hub's "paste a link".
+
 - **Send:** the agent polls Tailscale only when it is configured, and its tests are lighter.
 - **Send:** the session key now matches the phone app's byte format.
 
