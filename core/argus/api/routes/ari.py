@@ -161,6 +161,18 @@ def build_router(deps: Deps) -> APIRouter:
         paused = until > time.time()
         return {"listening": not paused, "until": until if paused and until < 1e12 else None}
 
+    def at_the_pc() -> bool:
+        """Sas is at the PC and Ari may speak: the listener runs, input in the last 5 minutes, no call, not paused."""
+        from ...ari import checkin
+        from ...ari.ari_listen import speak_hours_ok
+
+        if not speak_hours_ok(argus.cfg.ari.speak_hours, time.localtime()):
+            return False
+        return checkin.at_pc(time.time() - listener["seen"], listener.get("busy"), listener.get("idle"),
+                             bool(listening_now()["listening"]), argus.cfg.ari.speak_up)
+
+    argus.listener_here = at_the_pc
+
     @router.get("/ari/listening", dependencies=guarded)
     async def ari_listening() -> dict:
         """Is Ari listening for "Hey Ari"? (paused while you train your voice, or with the pause button)"""
@@ -297,7 +309,7 @@ def build_router(deps: Deps) -> APIRouter:
     async def ari_listener_here(body: dict | None = None) -> dict:
         """The PC's "Hey Ari" listener says it is running (every 30 s), with its mic and how loud it heard."""
         listener["seen"] = time.time()
-        for k in ("mic", "loudest"):
+        for k in ("mic", "loudest", "idle"):
             if body and body.get(k) is not None:
                 listener[k] = body[k]
         if body and "busy" in body:  # in a call or a game (None: neither): Ari keeps it to one quiet line

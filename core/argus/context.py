@@ -14,6 +14,7 @@ from . import settings as settings_mod
 from .activities import Activities
 from .apphealth import APPS, AppHealth
 from .approvals import Approvals
+from .ari import checkin as checkin_mod
 from .backup import Backups
 from .config import PRIORITY_BATCH, PRIORITY_INTERACTIVE, Config, ScheduleConfig
 from .controls import Controls
@@ -25,6 +26,7 @@ from .daily import (
     compose_summary,
     fallback_note,
     greeted_today,
+    result_since,
     resume_summary,
     say_brief,
 )
@@ -97,6 +99,7 @@ class Argus:
         self.health_tools: Callable[[], list[dict]] = lambda: []  # Ari's tools (set by the API)
         self.listener_seen: Callable[[], float] = lambda: 0.0  # when the PC's listener last said it runs
         self.listener_info: Callable[[], dict] = lambda: {}  # its mic and loudest level (the health check)
+        self.listener_here: Callable[[], bool] = lambda: False  # the PC's listener runs and Sas is at it, free to hear
         self._next_touch = 0.0
         self.resumed: dict | None = None  # set at start when the last run ended abruptly
         self.started_at: float | None = None
@@ -250,6 +253,38 @@ class Argus:
             day = brief_due(self.cfg.summary.at, now, self.summary_sent, until_hour=23)
             if day:
                 await self.send_summary(day)
+        await self.checkin_tick(now)
+
+    async def checkin_tick(self, now: float | None = None) -> dict:
+        """The daily time check-in (Life Hub + Tracker): when the lifehub plugin's last look says it is due and Ari
+        has not asked today, say it aloud if Sas is at the PC, else send one phone message. Once a day, kept in the
+        database (`checkin.asked`) so a restart doesn't ask again."""
+        now = time.time() if now is None else now
+        day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+        midnight = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        here = self.listener_here()
+
+        def fn(conn) -> dict:
+            if conn.execute("SELECT 1 FROM events WHERE kind = 'checkin.asked' AND at >= ?", (midnight,)).fetchone():
+                return {"asked": False, "why": "asked today"}
+            res = result_since(conn, "lifehub", ("checkin_nudge",), now - checkin_mod.FRESH_S)
+            card = checkin_mod.pick(res, day, False)
+            if card is None:
+                return {"asked": False, "why": "not due"}
+            facts = str(card["facts"])
+            if here:
+                insert_event(conn, now, "ari.say", src="checkin", dst="ari", data={"text": checkin_mod.spoken(facts)})
+            else:
+                add_message(conn, now, "phone", phone_message("Time check-in", checkin_mod.phone_text(facts),
+                                                              click=card.get("click") or None),
+                            dedupe_key=f"checkin:{day}")
+            insert_event(conn, now, "checkin.asked", src="checkin", dst="ari", data={"day": day, "spoken": here})
+            return {"asked": True, "spoken": here}
+
+        out = await self.store.write(fn)
+        if out.get("asked") and not out.get("spoken"):
+            self.outbox.poke()
+        return out
 
     async def run_health(self, push: bool = False) -> dict:
         """Ari's health check (health.py), kept as an event; the phone hears only when something is bad."""

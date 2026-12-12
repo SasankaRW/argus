@@ -8,9 +8,10 @@ runs_on: any
 
 triggers:
   - schedule: {workflow: bills, cron: "30 4 * * *"}   # bills due soon, for the morning brief and Ari's greeting
+  - schedule: {workflow: checkin_nudge, cron: "*/10 16-23 * * *"}   # is the daily time check-in due? (Argus asks once)
   - manual: {workflow: bills, label: Look for bills due soon now}
 
-workflows: [lists, add, money, advice, bills]
+workflows: [lists, add, money, advice, bills, checkin, checkin_nudge]
 
 permissions:
   files: {read: [], write: [], delete: none}
@@ -20,6 +21,9 @@ permissions:
 
 config:
   url: {type: text, default: "http://127.0.0.1:8081", label: Life Hub address}
+  nudge: {type: bool, default: true, label: "Ask for the daily time check-in (spoken at the PC, else a phone message)"}
+  checkin_time: {type: text, default: "", label: "Check-in time, like 18:30 (empty: the time Life Hub shows)"}
+  public_url: {type: text, default: "", label: "Life Hub's address on your phone, so the check-in message opens its Work page"}
 
 ari:
   tools:
@@ -44,6 +48,13 @@ ari:
       input: {question: {type: string, description: "the user's money question, as they asked it"}}
       required: [question]
       private: true
+    - name: time_checkin
+      description: 'The daily time check-in: "check in", "log my time", "how much did I work today?". First call (no answer) says today''s time and asks "Anything missing?"; when he answers, call again with answer = his words (skip true for skip). Say its text as is; never change a number.'
+      workflow: checkin
+      input:
+        answer: {type: string, description: "what he said to the question, as said (empty for the first call)"}
+        corrections: {type: string, description: 'each time he asked to add, one short sentence, separated by ";" ("add 30 min to ACME")'}
+        skip: {type: boolean, description: "true for skip, not today"}
 
 helios:
   node: {label: Life Hub, group: assistant}
