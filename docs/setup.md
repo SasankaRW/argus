@@ -89,6 +89,19 @@ plugins:
    - Argus in the phone's **share menu**: share a photo, PDF or link to it, pick where it goes, Send.
 5. Test: `.\scripts\dev.ps1 notify` (a notification) and `.\scripts\dev.ps1 approval` (Approve / Reject on the phone).
 
+**Messages from other apps** (for example Life Hub reminders): `POST /phone/messages` with the same token queues a
+phone message. `title` (up to 120), `text` (up to 1000) and `dedupe_key` (1 to 120 characters) are required;
+`priority` (`min`, `low`, `default`, `high`, `urgent`), `click` (a path on Argus or an https address) and `source`
+(a short label such as `lifehub`) are optional. The same `dedupe_key` from the same `source` queues once, so a reminder
+job can run again safely; the answer says `{"queued": true}` the first time and `false` after. At most 30 an hour per
+`source` (then 429). There are no buttons or actions on purpose: a button can make the phone call a URL.
+
+```
+curl -X POST http://localhost:8600/phone/messages -H "Authorization: Bearer $ARGUS_WORKER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Warranty ends soon","text":"The fridge warranty ends on 3 Jan.","dedupe_key":"warranty:fridge:2027-01-03","source":"lifehub"}'
+```
+
 ## 8. Start it
 
 ```powershell

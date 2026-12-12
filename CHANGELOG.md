@@ -117,6 +117,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Phone map, sideways:** the Map tab turns the phone to landscape and shows the desktop map at phone size, with spaced boxes, the attention row on top and a drawer for a tapped box. Needs the rebuilt phone app for the landscape lock.
 
+- **Phone:** other apps can queue a phone message with `POST /phone/messages` (title, text, priority, a page to open, a dedupe key); the same key queues once, at most 30 an hour per app, and no buttons.
+
 ## 0.10.1 (2026-11-15)
 
 - **Live map:** drag to move the map and use the wheel, a pinch or the + / - / fit buttons to zoom, on the desktop and the phone. The phone's map now fills the screen: the attention cards are one strip that slides sideways, with Pause everything under it, instead of a stack that pushed the map off the screen.

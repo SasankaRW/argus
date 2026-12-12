@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_CLAIM_WAIT = 30.0
 
@@ -30,6 +30,37 @@ class PhoneArrived(BaseModel):
     """The phone joined a Wi-Fi network: its own address there (no network name, no location)."""
     wifi_ip: str = Field(min_length=7, max_length=15)
     prefix: int = Field(24, ge=8, le=30)
+
+
+class PhoneMessage(BaseModel):
+    """A free-standing phone message from another app. No buttons or actions on purpose: a button can make the phone
+    call a URL, so callers only get a title, text, priority and a page to open on tap."""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=120)
+    text: str = Field(min_length=1, max_length=1000)
+    priority: str = "default"
+    click: str | None = Field(None, max_length=500)  # a path on Argus ("/helios/") or an https address
+    dedupe_key: str = Field(min_length=1, max_length=120)  # the same key twice queues once
+    source: str = Field("api", pattern=r"^[a-z0-9][a-z0-9_.-]{0,29}$")  # who is asking, e.g. "lifehub"
+
+    @field_validator("priority")
+    @classmethod
+    def _priority(cls, v: str) -> str:
+        from ..outbox import PRIORITIES
+
+        if v not in PRIORITIES:
+            raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
+        return v
+
+    @field_validator("click")
+    @classmethod
+    def _click(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return None
+        if (v.startswith("/") and not v.startswith("//") and "\\" not in v) or v.startswith("https://"):
+            return v
+        raise ValueError("click must be a path on Argus (starting with /) or an https address")
 
 
 class RegisterWorker(BaseModel):
