@@ -94,6 +94,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Right-click send icons:** plain glyphs without a background, white on dark and dark on light, clearer at small sizes. Run scripts/send-menu-install.ps1 again.
 
+- **Time check-in:** say "check in" and Ari reads Life Hub's time from Tracker, asks "Anything missing?" and posts your answer ("add 30 minutes to ACME", "skip today") once; every evening from 18:30 she asks once, aloud at the PC or as one phone message.
+
 - **Work log:** the Notion integration's secret can go in argus.yaml as `notion: token:` (an empty value means not set); `NOTION_TOKEN` in .env or the environment still wins.
 
 - **Send on the PC:** the logon task no longer exits at start; with no console the agent logs to agent.log in its data folder.

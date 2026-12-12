@@ -182,7 +182,7 @@ def todays_reminders(conn: sqlite3.Connection, now: float) -> list[dict[str, Any
     return sorted(items, key=lambda x: (x["time"] is None, x["time"] or ""))
 
 
-def _result_since(conn: sqlite3.Connection, plugin: str, workflows: tuple[str, ...], since: float) -> dict | None:
+def result_since(conn: sqlite3.Connection, plugin: str, workflows: tuple[str, ...], since: float) -> dict | None:
     """The newest succeeded result of one of a plugin's workflows that finished after `since`, else None. The
     morning brief reads what plugins already found (their scheduled runs), never asks them live."""
     r = conn.execute(f"SELECT result FROM jobs WHERE plugin = ? AND workflow IN ({','.join('?' * len(workflows))})"
@@ -213,14 +213,14 @@ def greeted_today(conn: sqlite3.Connection, now: float) -> bool:
 def lab_warnings(conn: sqlite3.Connection, now: float) -> list[str]:
     """What the home lab check (hourly, on the PC) last found wrong: disks, GPU heat, backup age, Tailscale. Only
     a check from the last 24 hours counts."""
-    res = _result_since(conn, "homelab", ("check", "status"), now - 86400) or {}
+    res = result_since(conn, "homelab", ("check", "status"), now - 86400) or {}
     return [str(t) for t in res.get("attention") or [] if str(t).strip()][:5]
 
 
 def bills_soon(conn: sqlite3.Connection, now: float, days: int = 3) -> list[dict[str, Any]]:
     """Bills not paid yet and due in the next `days` days, from Life Hub's `bills` run today (04:30). Days are
     worked out again from the due date, so a run from early this morning is still right tonight."""
-    res = _result_since(conn, "lifehub", ("bills",), _midnight(now)) or {}
+    res = result_since(conn, "lifehub", ("bills",), _midnight(now)) or {}
     today = datetime.fromtimestamp(now).date()
     out = []
     for b in res.get("bills") or []:
@@ -290,7 +290,7 @@ def ari_needs(conn: sqlite3.Connection, now: float) -> list[str]:
 def work_today(conn: sqlite3.Connection, now: float) -> dict[str, list[dict[str, Any]]]:
     """Tracker, from its `check` run today: {overdue, due_today, focus} as [{key, title}]. Overdue ones need you;
     due today and the rest of the focus list (in progress, urgent) are today's plan. Each issue is in one list."""
-    res = _result_since(conn, "tracker", ("check",), _midnight(now)) or {}
+    res = result_since(conn, "tracker", ("check",), _midnight(now)) or {}
     today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
     out: dict[str, list[dict[str, Any]]] = {"overdue": [], "due_today": [], "focus": []}
     for f in res.get("focus") or []:

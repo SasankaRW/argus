@@ -56,6 +56,8 @@ CASES: list[tuple[str, str]] = [
     ("any changes in my repos today", "what_changed_today|repo_status"),
     ("add milk to the shopping list", "add_to_list|shopping_list"),
     ("how much did I spend this month", "money_this_month"),
+    ("check in", "time_checkin"),
+    ("how much did I work today", "time_checkin"),
     ("who won the cricket yesterday", "web_search|web"),
     ("latest python release", "web_search|web"),
     ("can you search for cat pictures", "web_search|open_website|web"),
