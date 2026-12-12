@@ -4,7 +4,7 @@ import { ApprovalCard } from "./Inspector";
 import { CallLog } from "./Calls";
 import { ModelsSetup } from "./ModelsSetup";
 import { DeployLines, useDeploy } from "./Deploy";
-import { Empty, Skeleton } from "./kit";
+import { Empty, Skeleton, useActiveChipInView } from "./kit";
 import { useSc } from "./m3";
 import { clipHint, useClipSwitch } from "./clip";
 
@@ -26,6 +26,7 @@ export function NotificationsView({ events }: { events: ArgusEvent[] }) {
   const sc = useSc();
   const [d, setD] = useState<NoteData | null>(null);
   const [only, setOnly] = useState<string>("all");
+  useActiveChipInView(only);
   const [msg, setMsg] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const load = useCallback(() => { api<NoteData>("/phone/notifications?limit=100").then(setD).catch(() => setD({ notifications: [], phone: { connected: false, last_seen: 0, device: "" } })); }, []);
@@ -91,6 +92,7 @@ export function InboxView({ events, onOpenChat }: { events: ArgusEvent[]; onOpen
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [only, setOnly] = useState<string>("all");
+  useActiveChipInView(only);
   const load = useCallback(() => { api<InboxData>("/inbox").then(setD).catch(() => setD({ items: [], counts: {} })); }, []);
   const last = events.filter((e) => /^(approval|ari|lesson|guidance)\./.test(e.kind)).map((e) => e.seq).pop() ?? 0;
   useEffect(load, [load, last]);

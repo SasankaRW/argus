@@ -78,6 +78,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Ari ignores the TV:** a follow-up heard without "Hey Ari" is checked first (what Ari just said, what was heard, how sure the recogniser was). A video, a broadcast, a call or someone else in the room gets no answer and leaves no trace in the chat; talking to Ari is answered as before. `ari_eval --for-me` scores it.
 
+- **Helios on the phone:** every page opens with the same header, status dot and badge; one scroll on Runs (no list cut off inside a card); Power's setup text folded behind Explain and tighter cards; calm tonal tags and one-line empty states; 48 px buttons, inputs and filter chips, with the chosen chip kept in view.
+
 - **Ari's ears, explained:** the listener's once-a-minute "microphone level" line now counts where sound went (frames, too old, speech, Ari's echo, the PC's own sound, turns started and ended, the playback guard's coupling), so a time Ari can't hear you shows which stage dropped it.
 - **Clear the problem and dead counts:** in the console press `p` then `c` (or POST /problems/clear): the problems and the dead-jobs count start again from that moment. Nothing is deleted; jobs and their errors stay.
 - **Console:** the logs panel opens on Argus's own log (argusd and the workers, with the model calls); `l` switches to Ari's requests, which the Ari panel above already shows.

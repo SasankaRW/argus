@@ -634,3 +634,83 @@ html[data-paused="1"] :is(.phone2, .shell, .login) * { animation-play-state: pau
 .dep-panel { margin-bottom: 14px; padding: 4px 16px 16px; }
 .dep-panel .sect { margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { .dep-card { animation: none; } }
+
+/* ---- phone layout tidy (preview): Runs scrolls with the page, calmer Power cards, 48px tap targets. Phone only (.phone2). */
+/* Runs: the card grows with its list and the page scrolls (the dock's bottom padding is on .phone2), no second scroll */
+.phone2 .runs { min-height: 0; }
+.phone2 .runs .runlist { max-height: none; overflow: visible; padding-bottom: 10px; }
+/* Power: tighter cards so three fit above the dock */
+.phone2 .devgrid { gap: 12px; }
+.phone2 .dcard .toolbar { padding: 14px 20px 0; }
+.phone2 .dcard-b { padding: 10px 20px 18px; }
+.phone2 .dcard-b .tip { margin: 6px 0; }
+/* tap targets: 48px, the Material minimum; the dock items are already 56 */
+.phone2 .pmain2 :is(.sn-btn, .btn.btn, .primary.primary, .btn.primary-btn, .k-yes.k-yes, .k-no.k-no, .pshare.pshare) { height: 48px; min-height: 48px; }
+.phone2 .pmain2 :is(.btn.btn, .primary.primary):not(:has(svg, .ms)) { line-height: 48px; }
+.phone2 .pmain2 :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select) { min-height: 48px; }
+.phone2 .pmain2 :is(.pbtn) { height: 48px; }
+/* filter chips: the row scrolls sideways inside itself (the chosen chip is scrolled into view), 44px chips in a 48px row */
+.phone2 .pmain2 div.seg { max-width: 100%; padding: 2px; }
+.phone2 .pmain2 div.seg button, .phone2 .pmain2 div.seg .btn.btn { height: 44px; min-height: 44px; line-height: 44px; padding: 0 16px; }
+
+/* ---- phone polish, round 2 (preview): one page header with a status badge, calm empty states, tonal chips, 48px targets,
+   even spacing. Phone only (.phone2); the desktop does not load any of this. */
+/* the shared page header (kit.tsx PhoneHead): name and status line on the left, the scalloped badge on the right */
+.phone2 .sn-head.page { flex-direction: row; align-items: center; gap: 12px; padding: calc(14px + var(--sat)) 20px 10px; }
+.phone2 .sn-head-t { flex: 1; min-width: 0; }
+.phone2 .sn-head.page .sn-status { margin-top: 2px; }
+.phone2 .sn-cookie.sm { width: 48px; height: 48px; }
+.phone2 .sn-cookie.sm svg { width: 48px; height: 48px; }
+.phone2 .sn-cookie.sm .ms { font-size: 22px; }
+.phone2 .sn-cookie.ck-green svg { fill: var(--c-ok); } .phone2 .sn-cookie.ck-green .ms { color: var(--c-ok-on); }
+.phone2 .sn-cookie.ck-amber svg { fill: var(--c-ter); } .phone2 .sn-cookie.ck-amber .ms { color: var(--c-ter-on); }
+.phone2 .sn-cookie.ck-coral svg { fill: var(--c-err); } .phone2 .sn-cookie.ck-coral .ms { color: var(--c-err-on); }
+
+/* empty states: a calm tonal row with the words, never a blank card */
+.phone2 .empty-state { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 2px; align-items: center; justify-items: start;
+  text-align: left; margin: 4px 0; padding: 16px 18px; border-radius: 20px; background: #1c1c21; color: var(--tx2); font: 14px/1.4 var(--sans); }
+.phone2 .empty-state svg { grid-row: span 2; width: 24px; height: 24px; margin: 0; opacity: .7; }
+.phone2 .empty-state b { grid-column: 2; font-weight: 500; color: var(--tx); font-size: 14px; }
+.phone2 .empty-state span { grid-column: 2; font-size: 13px; color: var(--tx2); }
+.phone2 .empty-state > :only-child { grid-column: 1 / -1; }
+.phone2 .lane .empty-state { padding: 16px 18px; }
+.phone2 .tx-empty, .phone2 .sn-empty { padding: 16px 18px; border-radius: 20px; background: #1c1c21; color: var(--tx2); font-size: 14px; line-height: 1.4; }
+
+/* chips: tonal tokens, not grey */
+.phone2 .qmeta .pill { background: var(--c-sec); color: var(--c-sec-on); }
+.phone2 .chipx { height: 32px; padding: 0 14px; border: 0; border-radius: 12px; background: #26262c; color: var(--tx2); font: 13px var(--sans); }
+.phone2 .chipx b { font-weight: 600; }
+.phone2 .chipx i { box-shadow: none; }
+.phone2 .chipx i.ok { background: var(--ok); } .phone2 .chipx i.flow { background: var(--ac); }
+.phone2 .segn { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--c-ter); color: var(--c-ter-on); font: 600 11px var(--sans); margin-left: 8px; }
+
+/* the filter chips are a true 48px, the row is 52 */
+.phone2 .pmain2 div.seg button, .phone2 .pmain2 div.seg .btn.btn { height: 48px; min-height: 48px; line-height: 48px; }
+
+/* one gap between cards: the lanes and the Power cards had the grid gap plus a card margin */
+.phone2 .lanes, .phone2 .devgrid { gap: 14px; }
+.phone2 .lanes > .panel, .phone2 .devgrid > .panel { margin-bottom: 0; }
+
+/* Inbox and Notifications rows: the kind chip and title share a line, the time sits under them */
+.phone2 .irow-h { flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.phone2 .irow-h .it { flex: 1 1 0; min-width: 40%; }
+.phone2 .irow-h .muted { flex: 1 0 100%; }
+
+/* Settings: a wide text field takes the full width under its label instead of squeezing it */
+.phone2 .setrow.wide { flex-direction: column; align-items: stretch; gap: 8px; }
+.phone2 .setrow.wide .setv { flex: none; width: 100%; justify-content: stretch; }
+.phone2 .setrow.wide .setv input { max-width: none; }
+
+/* a text button beside a sentence gets a 48px target */
+.phone2 .tip:has(.sn-link) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.phone2 .tip .sn-link { min-height: 48px; padding: 0 12px; display: inline-flex; align-items: center; }
+
+/* pages that did not rise in: cards arrive the same way (emphasized decelerate; the reduced-motion rule above turns it off) */
+.phone2 :is(.queuepage .lanes > .panel, .tx-page > *, .setp > *, .inbox > *, .devgrid > .panel) { animation: sn-rise 650ms var(--sn-out) backwards; }
+.phone2 :is(.queuepage .lanes > .panel:nth-child(2), .tx-page > :nth-child(2), .setp > :nth-child(2), .inbox > :nth-child(2), .devgrid > .panel:nth-child(2)) { animation-delay: 70ms; }
+.phone2 :is(.queuepage .lanes > .panel:nth-child(3), .tx-page > :nth-child(3), .setp > :nth-child(3), .inbox > :nth-child(3), .devgrid > .panel:nth-child(3)) { animation-delay: 140ms; }
+
+/* Ari's "Not working" rows: the kind and area on one line, what happened across the full width under them */
+.phone2 .prob { grid-template-columns: auto minmax(0, 1fr); row-gap: 4px; padding: 8px 0; }
+.phone2 .prob > :nth-child(3) { grid-column: 1 / -1; font-size: 13px; color: var(--tx2); }
+.phone2 .prob > :nth-child(4) { display: none; }
