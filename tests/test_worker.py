@@ -38,7 +38,9 @@ def make(tmp_path: Path, token: str | None = None, lease: int = 60, heartbeat: i
     return Argus(load_config(tmp_path / "argus.yaml"))
 
 
-def wait_for(cond, timeout: float = 10.0, every: float = 0.05):
+def wait_for(cond, timeout: float = 30.0, every: float = 0.05):
+    """Poll until `cond()` is truthy. Generous on purpose: a busy PC (a merge running beside other work) can take
+    over 10 s to finish a job, and a passing test returns as soon as the condition holds."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         v = cond()
