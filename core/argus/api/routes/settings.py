@@ -16,6 +16,8 @@ from ...events import insert_event
 from ...outbox import add_message, phone_message
 from ._deps import Deps, job_json
 
+HEAT_KEEP_S = 900.0  # a Keep it on counts this long
+
 
 def build_router(deps: Deps) -> APIRouter:
     argus = deps.argus
@@ -51,6 +53,54 @@ def build_router(deps: Deps) -> APIRouter:
                 "recent": recent, "pending": pending,
                 "laptop": {"available": laptop_power.available(), "host": socket.gethostname(),
                            "scheduled": laptop_power.scheduled()}}
+
+    heat_keep = {"at": 0.0}  # the phone's "Keep it on", for the heat guard's grace period
+
+    @router.get("/power/heat", dependencies=guarded)
+    async def power_heat_state() -> dict:
+        """Asked by the PC's heat guard while it waits to shut down: did Sas press Keep it on (last 15 minutes)?"""
+        return {"keep": time.time() - heat_keep["at"] < HEAT_KEEP_S}
+
+    @router.post("/power/heat/keep", dependencies=guarded)
+    async def power_heat_keep() -> dict:
+        """The phone message's Keep it on button: the heat guard cancels its shutdown at its next look (10 s)."""
+        now = time.time()
+        heat_keep["at"] = now
+        await argus.store.write(lambda c: insert_event(c, now, "power.heat", src="phone", dst="power",
+                                                       data={"action": "keep"}))
+        return {"ok": True}
+
+    @router.post("/power/heat", dependencies=guarded)
+    async def power_heat(body: dict[str, Any]) -> dict:
+        """The PC's heat guard: too hot at idle after a wake. action: shutdown (the PC shuts itself down after
+        in_seconds), alert (watch mode: nothing more happens) or cancelled (someone came back to the PC)."""
+        action = str(body.get("action") or "alert")
+        if action not in ("shutdown", "alert", "cancelled"):
+            raise HTTPException(status_code=422, detail=f"no heat guard action {action!r}")
+        reason = str(body.get("reason") or "too hot at idle")[:200]
+        temps = {k: v for k, v in (body.get("temps") or {}).items() if k in ("cpu", "gpu") and
+                 isinstance(v, (int, float))}
+        now = time.time()
+        actions = None
+        if action == "shutdown":
+            actions = [{"action": "http", "label": "Keep it on", "url": "/power/heat/keep", "method": "POST",
+                        "clear": True}]
+            mins = max(1, round(float(body.get("in_seconds") or 0) / 60 + 1))  # + Windows' own 60 s notice
+            title, text, prio = (f"PC too hot: shutting down in {mins} min",
+                                 f"{reason}. Is the dust cover on? Tap Keep it on (or touch the PC's mouse) to stop "
+                                 "it; shutdown /a on the PC stops Windows' last minute.", "urgent")
+        elif action == "alert":
+            title, text, prio = "PC too hot at idle", f"{reason}. Is the dust cover on?", "urgent"
+        else:
+            title, text, prio = "PC shutdown cancelled", "Someone is at the PC, so it stays on.", "default"
+
+        def fn(c):
+            insert_event(c, now, "power.heat", src="pc", dst="power", data={"action": action, "reason": reason,
+                                                                             "temps": temps})
+            add_message(c, now, "phone", phone_message(title, text, priority=prio, tags=["fire"], actions=actions),
+                        dedupe_key=f"heat:{action}:{int(now) // 60}")
+        await argus.store.write(fn)
+        return {"ok": True}
 
     @router.post("/power/laptop/{action}", dependencies=guarded)
     async def laptop_power_action(action: str, body: dict | None = None) -> dict:

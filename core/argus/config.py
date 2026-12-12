@@ -230,6 +230,22 @@ class TriggersConfig(_Strict):
     webhooks: list[WebhookTrigger] = Field(default_factory=list)
 
 
+class HeatGuardConfig(_Strict):
+    # The PC's supervisor watches CPU and GPU temperatures after a boot or wake; climbing at idle (the dust cover
+    # left on) tells the phone and shuts the PC down. on: alert and shut down, watch: alert only, off.
+    mode: Literal["on", "watch", "off"] = "on"
+    watch_minutes: float = Field(45, ge=5, le=24 * 60)  # how long after a wake it watches
+    check_seconds: float = Field(30, ge=5, le=600)
+    cpu_limit_c: float = Field(85, ge=40, le=110)  # this hot on two idle readings in a row
+    gpu_limit_c: float = Field(80, ge=40, le=110)
+    climb_c: float = Field(15, ge=3, le=60)  # or climbed this much ...
+    climb_minutes: float = Field(10, ge=1, le=120)  # ... within this long, while idle
+    climb_floor_c: float = Field(60, ge=20, le=110)  # ... to at least this
+    idle_load_pct: float = Field(25, ge=1, le=100)  # CPU and GPU load under this counts as idle
+    user_away_s: float = Field(300, ge=30, le=3600)  # no key or mouse this long: nobody at the PC
+    grace_seconds: float = Field(120, ge=0, le=1800)  # time to come back and cancel before the shutdown
+
+
 class PowerConfig(_Strict):
     # simulated: Argus only logs "would wake" / "would shut down" (the PC while developing). real comes with the
     # laptop deployment (Wake-on-LAN and the desktop runner's shutdown).
@@ -251,6 +267,7 @@ class PowerConfig(_Strict):
     # Wake the PC by itself when GPU/desktop work is waiting. Off: only the Wake button or asking Ari turns it on,
     # and PC work waits until the PC is on.
     auto_wake: bool = False
+    heat_guard: HeatGuardConfig = Field(default_factory=HeatGuardConfig)
 
     @field_validator("pc_mac")
     @classmethod
