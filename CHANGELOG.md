@@ -62,6 +62,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Docs:** what Ari got wrong in real use, the research behind the fixes, before and after scores, and a comparison of the models on the PC (docs/superpowers/specs/2026-12-03-smarter-ari-design.md).
 
+- **Helios:** `scripts/helios_shots.py` screenshots and checks every page on desktop and phone sizes (errors, blank pages, sideways scroll, broken images, fonts, remote requests) against a throwaway Argus with demo data, with a report and a contact sheet.
+
 - **Ari understands everyday talk better:** one word no longer fills the tools Ari considers ("a new phone for 45k" reaches the money advisor, not 13 phone tools), "hear" and "afford" mean music and money, and "now for Tokyo" after a search searches again. Ari's test set gets 30 cases that sound like real speech.
 
 - **Ari:** "turn it off" right after the torch (or Do Not Disturb) turns that off.
