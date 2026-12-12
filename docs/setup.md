@@ -131,6 +131,29 @@ can be put back with **Undo** on the job's Changes (downloads-organizer also has
 If you used the old standalone Downloads script, remove its scheduled task first:
 `C:\Users\Sas\projects\downloads-organizer\uninstall-schedule.bat`.
 
+## Spotify
+
+By default Ari plays Spotify by clicking its app. With Spotify's web API she plays, pauses, skips and queues
+directly: faster, and it keeps working when Spotify changes its window. It needs **Spotify Premium** (Spotify only
+lets apps control playback on Premium) and a one-off sign-in. Argus uses PKCE, so there is no client secret.
+
+1. At developer.spotify.com/dashboard, create an app (any name; "Web API" when it asks which API).
+2. In the app's settings add a **Redirect URI**: `<Argus address>/spotify/callback`. Spotify allows plain `http`
+   only for a loopback address, so use `http://127.0.0.1:8600/spotify/callback` when you open Argus on the PC itself,
+   and an `https` address when you reach it as Calypso (for example your `approvals.public_url`, from
+   `tailscale serve`). It must match what Argus sends, letter for letter: open `/spotify/status` to see it, or set
+   `spotify.redirect_uri` to fix it.
+3. Copy the app's client id into `argus.yaml` (`spotify: client_id: ...`) and restart Argus. It is not a secret,
+   but keep it out of Git.
+4. Open `<Argus address>/spotify/connect` once (add `?token=<your token>` if Argus has one), press Agree. The tokens
+   are kept in `spotify.json` next to the database and refresh by themselves.
+
+After that, "play Famous by Kanye on Spotify", "pause", "next", "add Famous to the queue" and "what's playing" go
+through the API. Pause, next and previous use it only while Spotify is the thing playing, so YouTube and the like
+still follow the media keys. If the API can't help (not signed in, Spotify isn't open on the PC, no connection),
+Ari falls back to the app exactly as before; Premium and "too many requests" answers are said as they are. Set
+`spotify.device` to part of the PC's name in Spotify if you have more than one computer signed in.
+
 ## Moving to the laptop
 
 See `deploy/README.md`: install script, services, moving the database, the PC as the GPU worker, backups,

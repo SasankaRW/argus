@@ -379,7 +379,18 @@ def said_back(name: str, args: dict, result: Any) -> str | None:
             return f"Volume's at {args['level']}."
         return {"up": "Turned it up.", "down": "Turned it down. Your neighbours thank you.", "mute": "Muted.",
                 "unmute": "Sound's back."}.get(str(args.get("change")), "Done.")
+    if name == "queue_on_spotify" and isinstance(result, dict):
+        if not result.get("done"):
+            return spoken(str(result.get("problem"))).rstrip(".") + "."
+        return f"Queued {result['queued']}."
+    if name == "spotify_now_playing" and isinstance(result, dict):
+        if not result.get("done"):
+            return spoken(str(result.get("problem"))).rstrip(".") + "."
+        return (f"{result['title']}." if result.get("title") and result.get("playing") else
+                f"{result['title']} is paused." if result.get("title") else "Nothing's playing on Spotify.")
     if name == "media_control":
+        if isinstance(result, dict) and result.get("done") is False and result.get("problem"):
+            return spoken(str(result["problem"])).rstrip(".") + "."
         return {"play_pause": "Done.", "next": "Skipping.", "previous": "Going back one.",
                 "stop": "Stopped."}.get(str(args.get("action")), "Done.")
     if name == "phone_torch":
@@ -540,6 +551,11 @@ ISSUE_CLOCK = re.compile(_PLEASE + r"(?:start|begin|run)\s+(?:the\s+|a\s+)?(?:cl
 # "start the clock on ACME-7": Tracker's timer on that issue
 FILL_FORM = re.compile(_PLEASE + r"(?:(?:fill|complete) (?:in |out )?(?:this|the|that|my) (?:form|application|page)|"
                        r"fill (?:this|it) (?:in|out))(?: for me)?(?:,? please)?\W*$", re.I)
+# "add Famous to the queue", "queue Famous by Kanye": the next song, not now (Spotify's web API only)
+SPOTIFY_QUEUE = re.compile(_PLEASE + r"(?:(?:add|put)\s+(?P<q>.+?)\s+(?:to|on|onto)\s+(?:the\s+|my\s+)?(?:spotify\s+)?"
+                           r"queue|"
+                           r"queue\s+up\s+(?P<q2>.+?)|queue\s+(?P<q3>.+?)\s+(?:on|in)\s+spotify)"
+                           r"(?:\s+(?:on|in)\s+spotify)?(?:,? please)?\W*$", re.I)
 SPOTIFY = re.compile(_PLEASE + r"(?:(?:open spotify and )?(?:play|put on)\s+(?P<q>.+?)\s+(?:on|in|from) spotify|"
                      r"(?:open spotify and |on spotify,? )(?:play|put on)\s+(?P<q2>.+?))(?:,? please)?\W*$", re.I)
 GOOGLE = re.compile(_PLEASE + r"(?:google|(?:open|do|run) (?:a )?(?:google |web |browser )?search (?:for |on |about )?|"
@@ -720,6 +736,9 @@ def straight_to(tools: dict[str, dict], text: str) -> tuple[str, dict] | None:
         return "issue_timer", {"key": ck.group("key").upper()}
     if "fill_form" in tools and FILL_FORM.match(text):
         return "fill_form", {}
+    sq = SPOTIFY_QUEUE.match(text)
+    if sq and "queue_on_spotify" in tools:
+        return "queue_on_spotify", {"query": (sq.group("q") or sq.group("q2") or sq.group("q3")).strip(" \"'")}
     sp = SPOTIFY.match(text)
     if sp and "play_on_spotify" in tools:
         q = re.sub(r"^(?:some|a bit of|the song|the album|the playlist)\s+", "", (sp.group("q") or sp.group("q2")),

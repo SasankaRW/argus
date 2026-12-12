@@ -529,6 +529,18 @@ class PathsConfig(_Strict):
     blocked: list[Path] = Field(default_factory=list)
 
 
+class SpotifyConfig(_Strict):
+    # Control Spotify through its web API (needs Premium): docs/setup.md "Spotify". None = off (the app is clicked).
+    client_id: str | None = None  # from your app at developer.spotify.com (not a secret; PKCE needs no client secret)
+    redirect_uri: str | None = None  # default: <approvals.public_url or the address you opened>/spotify/callback
+    device: str | None = None  # part of the PC's name in Spotify's device list; empty = the only computer there is
+
+    @field_validator("client_id", "device", "redirect_uri")
+    @classmethod
+    def _blank(cls, v: str | None) -> str | None:
+        return v.strip() or None if v else None
+
+
 class Secrets(BaseModel):
     """Values from .env and the environment. Never logged."""
 
@@ -568,6 +580,7 @@ class Config(_Strict):
     health: HealthConfig = Field(default_factory=HealthConfig)
     backup: BackupConfig = Field(default_factory=BackupConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
+    spotify: SpotifyConfig = Field(default_factory=SpotifyConfig)
 
     def model_post_init(self, _ctx) -> None:
         from .cron import CronError, parse_window

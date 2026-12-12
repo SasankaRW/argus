@@ -39,6 +39,7 @@ from .plugins import PluginHost
 from .registry import Registry, ensure_component
 from .scheduler import Scheduler
 from .send_live import SendLive
+from .spotify_api import SpotifyApi
 from .triggers import Triggers
 from .usage import rollup as usage_rollup
 from .weather import CODES as WEATHER_CODES
@@ -102,6 +103,7 @@ class Argus:
         self._next_prune = 0.0
         self.pruned_events = 0
         self.weather = Weather()
+        self.spotify = SpotifyApi(cfg.spotify, cfg.db_path.parent)  # Spotify's web API (off without a client id)
         self.base_settings = settings_mod.base_values(cfg)  # argus.yaml's values, before Helios's overrides
         self.base_tiers = set(cfg.models.tiers)  # argus.yaml's models, before the ones added in Helios
         self.model_assign: dict[str, list[str]] = {}  # kind of work -> models (Helios > Models), sent with jobs
