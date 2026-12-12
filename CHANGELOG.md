@@ -46,6 +46,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Argus Sentry (part 1):** a small Rust program per machine reports ports, connections, networks and the firewall over a local channel (no network port); Argus keeps per-plugin network traffic and refused calls, scores the ports with YAML rules and checks that Argus itself isn't a risk (`/security/findings`). Read-only; the Security tab and fixes come next.
 
+- **Helios:** builds are the same every time again (the font preloads are listed in a fixed order), so `merge local` no longer fails with "helios_dist wasn't rebuilt" at random.
+
 - **Notes vault:** people, places, groups and things get their own small notes linked to the topics that mention them, so Obsidian's graph view shows what connects to what (coloured by kind); no separate canvas; area pages always list every topic.
 
 - **Power:** when your phone joins the home Wi-Fi and the PC is off, it asks "You're home. Wake the PC?" with one Wake button; it never wakes the PC by itself.
