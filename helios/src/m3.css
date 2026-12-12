@@ -49,7 +49,6 @@
 :is(.phone2, .shell, .login) .ok { color: var(--ok); } :is(.phone2, .shell, .login) .bad { color: var(--bad); } :is(.phone2, .shell, .login) .warn { color: var(--amber); }
 :is(.phone2, .shell, .login) .flow { color: var(--flow); } :is(.phone2, .shell, .login) .dim, :is(.phone2, .shell, .login) .muted { color: var(--tx3); }
 :is(.phone2, .shell, .login) .c-coral { color: var(--bad); }
-:is(.phone2, .shell, .login) .ac { color: var(--ac); }
 :is(.phone2, .shell, .login) .grow { flex: 1; }
 :is(.phone2, .shell, .login) .num { font-variant-numeric: tabular-nums; }
 
@@ -90,8 +89,6 @@
 :is(.phone2, .shell, .login) .sn-tap { width: 100%; align-items: flex-start; gap: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 :is(.phone2, .shell, .login) .sn-big { margin-top: 10px; font-size: 26px; font-weight: 600; line-height: 1.15; font-variation-settings: 'wdth' 112; font-variant-numeric: tabular-nums; }
 :is(.phone2, .shell, .login) .sn-sub { margin-top: 2px; font-size: 13px; color: var(--tx2); }
-:is(.phone2, .shell, .login) .sn-state { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 17px; font-weight: 600; }
-:is(.phone2, .shell, .login) .sn-state + .sn-sub { margin-top: 6px; }
 :is(.phone2, .shell, .login) .sn-empty { margin: 0; padding: 18px 4px; font-size: 14px; color: var(--tx2); }
 
 /* tonal icon tile (list rows): tone at 16% behind a filled glyph */
@@ -157,7 +154,6 @@
   border: 0; background: none; color: var(--ac); font: 600 13px var(--sans); border-radius: 999px; padding: 8px 12px; margin: -8px -12px; cursor: pointer;
 }
 :is(.phone2, .shell, .login) .pback { margin: 0 0 6px -12px; display: inline-flex; align-items: center; gap: 4px; }
-:is(.phone2, .shell, .login) .btn.btn.danger, :is(.phone2, .shell, .login) .pbtn.danger:not(:disabled) { background: #690005; color: var(--bad); }
 
 /* state layers: hover +8%, pressed +12% and a .96 squeeze, a 2px accent focus ring */
 :is(.phone2, .shell, .login) .sn-btn:hover:not(:disabled), :is(.phone2, .shell, .login) .btn.btn:hover:not(:disabled), :is(.phone2, .shell, .login) .k-no.k-no:hover:not(:disabled), :is(.phone2, .shell, .login) .sn-iconbtn:hover:not(:disabled),
@@ -189,7 +185,6 @@
   display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border: 0; border-radius: 8px;
   background: #26262c; color: #e2e2e9; font: 500 13px/1 var(--sans); white-space: nowrap; cursor: pointer; flex: none;
 }
-:is(.phone2, .shell, .login) .sn-chip .ms { font-size: 18px; margin-left: -4px; }
 :is(.phone2, .shell, .login) .sn-chip[aria-pressed="true"], :is(.phone2, .shell, .login) button.seg.on, :is(.phone2, .shell, .login) .tab.on, :is(.phone2, .shell, .login) .tab[aria-selected="true"],
 :is(.phone2, .shell, .login) .seg button[aria-pressed="true"], :is(.phone2, .shell, .login) .seg .btn.btn[aria-pressed="true"] { background: #34405a; color: #d9e3f8; }
 :is(.phone2, .shell, .login) button.seg.on::before, :is(.phone2, .shell, .login) .tab.on::before, :is(.phone2, .shell, .login) .seg button[aria-pressed="true"]::before, :is(.phone2, .shell, .login) .seg-f .btn[aria-pressed="true"]::before {
@@ -219,12 +214,6 @@
 :is(.phone2, .shell, .login) .sn-spark { margin-top: 10px; overflow: visible; }
 :is(.phone2, .shell, .login) .sn-spark path { fill: none; stroke: var(--ac); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 :is(.phone2, .shell, .login) .sn-spark circle { fill: var(--ac); }
-:is(.phone2, .shell, .login) .sn-list { display: flex; flex-direction: column; }
-:is(.phone2, .shell, .login) .sn-li { display: grid; grid-template-columns: 8px minmax(0, 1fr) 64px; gap: 12px; align-items: center; min-height: 44px; margin: 0 -8px; padding: 0 8px;
-  border: 0; border-radius: 12px; background: none; color: #e2e2e9; font: 14px var(--sans); text-align: left; cursor: pointer; }
-:is(.phone2, .shell, .login) .sn-li-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.phone2, .shell, .login) .sn-meter { height: 4px; border-radius: 2px; background: rgba(226, 226, 233, .1); overflow: hidden; position: relative; }
-:is(.phone2, .shell, .login) .sn-meter i { position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 2px; background: var(--ok); }
 :is(.phone2, .shell, .login) .minilog { height: auto; max-height: 160px; font: 12.5px/1.6 var(--sans); color: var(--tx2); font-variant-numeric: tabular-nums; }
 :is(.phone2, .shell, .login) .minilog .src { color: var(--ac); }
 :is(.phone2, .shell, .login) .minilog .dim { color: var(--tx3); }
@@ -298,8 +287,6 @@
 :is(.phone2, .shell) .lay-switch .btn.btn::before { content: none !important; }
 
 /* ---- icon tiles and one-line status text (the inspector card, the phone sheet) */
-:is(.phone2, .shell) .ni { width: 36px; height: 36px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: #2c2c33; color: var(--tx2); }
-:is(.phone2, .shell) .ni .ms { font-size: 22px; }
 :is(.phone2, .shell) .t-core > .nh > .ni, :is(.phone2, .shell) .ni.t-core { background: var(--ac); color: #06305f; }
 :is(.phone2, .shell) .t-ok > .nh > .ni, :is(.phone2, .shell) .ni.t-ok { background: var(--c-ok); color: var(--c-ok-on); }
 :is(.phone2, .shell) .t-sec > .nh > .ni, :is(.phone2, .shell) .ni.t-sec { background: var(--c-sec); color: var(--c-sec-on); }
@@ -370,7 +357,7 @@
 :is(.phone2, .shell, .login) .sn-spark path { fill: none; stroke: var(--ac); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
 
 /* ---- the compact inspector card (desktop) */
-.shell .ring.pri { stroke: var(--ac); } .shell .ring.ter { stroke: var(--violet); } .shell .ring.ok { stroke: var(--ok); }
+.shell .ring.ter { stroke: var(--violet); } .shell .ring.ok { stroke: var(--ok); }
 .shell .ic-back { margin: 0 0 8px; }
 
 @keyframes m3-rise { from { opacity: 0; transform: translateY(24px); } }
@@ -435,8 +422,6 @@
 :is(.phone2, .shell, .login) .bar i { background: var(--ac); box-shadow: none; border-radius: 3px; }
 :is(.phone2, .shell, .login) .mstate i, :is(.phone2, .shell, .login) .lane-h i { box-shadow: none; }
 :is(.phone2, .shell, .login) .modn b { font: 600 28px var(--sans); letter-spacing: -.5px; }
-:is(.phone2, .shell, .login) .spark i { background: var(--ac); border-radius: 3px; }
-:is(.phone2, .shell, .login) .spark i.zero { background: rgba(226, 226, 233, .1); }
 :is(.phone2, .shell, .login) .sdot { box-shadow: none; }
 
 /* Ari: chat list, bubbles, the input */
@@ -531,7 +516,6 @@
 :is(.phone2, .shell, .login) .breathe { animation: sn-breathe 2.6s var(--sn-out) infinite; }
 :is(.phone2, .shell, .login) .sn-spark path { animation: sn-draw 1.6s var(--sn-out) .35s backwards; }
 :is(.phone2, .shell, .login) .sn-spark circle { animation: sn-pulse 2.2s ease-in-out 1.9s infinite; }
-:is(.phone2, .shell, .login) .sn-meter i { animation: sn-slide 1.6s var(--sn-std) infinite; }
 :is(.phone2, .shell, .login) .sn-pill, :is(.phone2, .shell, .login) .dotbadge { animation: sn-pop 220ms cubic-bezier(.34, 1.56, .64, 1) backwards; }
 html[data-paused="1"] :is(.phone2, .shell, .login) * { animation-play-state: paused !important; }
 
@@ -539,8 +523,7 @@ html[data-paused="1"] :is(.phone2, .shell, .login) * { animation-play-state: pau
   :is(.phone2, .shell, .login) *, :is(.phone2, .shell, .login) *::before, :is(.phone2, .shell, .login) *::after { animation: none !important; transition: none !important; }
   :is(.phone2, .shell, .login) .sn-spark path { stroke-dashoffset: 0; }
   :is(.phone2, .shell, .login) .sn-hold.on .prg { stroke-dashoffset: 0; }  /* the ring shows full while held; the timer still confirms */
-  :is(.phone2, .shell, .login) .sn-meter i { left: 0; width: 100%; opacity: .6; }
-}
+  }
 
 /* ---- the phone's Map held sideways: no tab bar, the map fills the screen, a selected box opens a drawer on the right */
 @media (orientation: landscape) and (max-height: 520px) {

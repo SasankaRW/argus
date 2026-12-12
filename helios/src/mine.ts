@@ -20,11 +20,33 @@ declare global { interface Window { ArgusPhone?: PhoneBridge } }
 
 const AGENT = "http://127.0.0.1:8610";
 
+// A phone, or any device that can't run the Send agent. Asking 127.0.0.1 there only fills the console with errors.
+const MOBILE = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+// When the agent didn't answer, don't ask again for a while (one probe per tab, not one per refresh). Kept for the
+// session so a reload doesn't repeat it; the agent starting later is noticed after the pause.
+const DOWN_KEY = "helios.agent.down";
+const DOWN_FOR_MS = 10 * 60 * 1000;
+let downAt = 0;
+function agentDown(now = Date.now()): boolean {
+  if (MOBILE) return true;
+  if (!downAt) { try { downAt = Number(sessionStorage.getItem(DOWN_KEY)) || 0; } catch { /* private */ } }
+  return downAt > 0 && now - downAt < DOWN_FOR_MS;
+}
+function markAgent(up: boolean, now = Date.now()) {
+  downAt = up ? 0 : now;
+  try { if (up) sessionStorage.removeItem(DOWN_KEY); else sessionStorage.setItem(DOWN_KEY, String(now)); } catch { /* private */ }
+}
+
 export async function agent<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  if (agentDown()) throw new Error("No Send agent on this device");
   const t = getToken();
   const headers: Record<string, string> = t ? { Authorization: `Bearer ${t}` } : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const r = await fetch(AGENT + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(2500) });
+  let r: Response;
+  try {
+    r = await fetch(AGENT + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(2500) });
+  } catch (e) { markAgent(false); throw e; }  // nothing answered (or the browser refused it): remember that
+  markAgent(true);
   if (!r.ok) {
     const why = await r.json().then((b) => (typeof b?.detail === "string" ? b.detail : null)).catch(() => null);
     throw new Error(why ?? `It said ${r.status}`);
