@@ -3,9 +3,16 @@ found."""
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from argus.models import EscalationExhausted
+from argus.worker import PermanentError
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("t_advisor", ROOT / "plugins" / "advisor" / "plugin.py")
@@ -181,3 +188,127 @@ def test_a_second_page_of_the_same_shop_reports_its_numbered_name():
     assert {w["name"] for w in ctx.watches.values()} == {"Wishlist: Chair · delmege.lk",
                                                          "Wishlist: Chair · delmege.lk 2"}
     assert [p["url"] for p in ctx.posted] == ["https://delmege.lk/grey", "https://delmege.lk/mesh"]
+
+
+# ------------------------------------------------------------------ read_receipt
+
+RECEIPT = ("KEELLS SUPER - Nugegoda\n10/12/2026\nMilk 1L 2 x 450.00 900.00\nBread 180.00\n"
+           "Total 1,080.00\nVisa **** 4242")
+
+
+class ReceiptCtx:
+    """A worker Context with a scripted local model: records the tiers asked and the pictures sent."""
+
+    def __init__(self, inp, reply=None, fail=False):
+        self.input, self.config, self.secrets, self.dry_run = inp, {}, {}, False
+        self.reply, self.fail, self.calls = reply, fail, []
+        self.log = SimpleNamespace(info=lambda *a, **k: self.logged.append(k.get("extra")))
+        self.logged = []
+        self.last_answer = None
+
+    def step(self, name, fn, *a, **k):
+        return fn()
+
+    def llm(self, playbook, task, *, schema=None, check=None, tiers=None, images=None, claude_last=True, **k):
+        self.calls.append({"tiers": tiers, "images": images, "claude_last": claude_last, "task": task})
+        if self.fail:
+            raise EscalationExhausted("no model", [])
+        a = schema.model_validate(self.reply)
+        problem = check(a, task)
+        if problem:
+            raise EscalationExhausted(problem, [])
+        self.last_answer = SimpleNamespace(tier=tiers[0])
+        return a
+
+
+GOOD = {"store": "Keells Super", "text": RECEIPT,
+        "lines": [{"description": "Milk 1L", "raw": "Milk 1L 2 x 450.00 900.00"},
+                  {"description": "Bread", "raw": "Bread 180.00"}]}
+
+
+def picture(n=2000):
+    return {"image_b64": base64.b64encode(b"\xff\xd8" + b"x" * n).decode(), "mime": "image/jpeg", "text": ""}
+
+
+def test_a_receipt_picture_is_read_by_the_local_vision_tier_only():
+    ctx = ReceiptCtx(picture(), GOOD)
+    out = ad.read_receipt(ctx)
+    assert out["store"] == "Keells Super" and out["tier"] == "V1"
+    assert out["text"] == RECEIPT
+    assert out["lines"] == GOOD["lines"]
+    (call,) = ctx.calls
+    assert call["tiers"] == ["V1"] and call["claude_last"] is False  # never Claude
+    assert call["images"] and call["images"][0].startswith(b"\xff\xd8")
+    assert all("image_b64" not in str(x) for x in ctx.logged)  # sizes only in the log
+
+
+def test_pasted_text_goes_to_a_local_text_tier_and_stays_as_pasted():
+    ctx = ReceiptCtx({"text": RECEIPT, "image_b64": ""}, {**GOOD, "text": "something the model changed 999"})
+    out = ad.read_receipt(ctx)
+    assert ctx.calls[0]["tiers"] == ["T1"] and ctx.calls[0]["images"] is None and ctx.calls[0]["claude_last"] is False
+    assert out["text"] == RECEIPT and len(out["lines"]) == 2 and out["tier"] == "T1"
+
+
+def test_numbers_and_amount_fields_from_the_model_are_dropped():
+    reply = {**GOOD, "total": 1080.0, "date": "2026-12-10", "amount": 5,
+             "lines": [{"description": "Milk 1L", "raw": "Milk 1L 2 x 450.00 900.00", "amount": 900, "qty": 2},
+                       {"description": 7, "raw": "Bread 180.00"},                        # description not words
+                       {"description": "Ghost", "raw": "Rice 5kg 2,500.00"},             # raw not in the text
+                       "Bread 180.00", {"description": "x", "raw": 180}]}
+    out = ad.read_receipt(ReceiptCtx(picture(), reply))
+    assert set(out) == {"store", "text", "lines", "tier"}
+    assert out["lines"] == [{"description": "Milk 1L", "raw": "Milk 1L 2 x 450.00 900.00"}]
+    assert set(out["lines"][0]) == {"description", "raw"}
+
+
+def test_cleaning_clips_lengths_and_keeps_at_most_eighty_lines():
+    many = "\n".join(f"Item{i} {i}.00" for i in range(120))
+    reply = {"store": "S" * 500, "text": many,
+             "lines": [{"description": f"Item{i}" + "y" * 200, "raw": f"Item{i} {i}.00"} for i in range(120)]}
+    out = ad.clean_receipt(ad.Receipt(**reply))
+    assert len(out["lines"]) == 80 and len(out["store"]) == 80
+    assert all(len(x["description"]) <= 80 for x in out["lines"])
+    assert ad.clean_receipt(ad.Receipt(store=5, text=None, lines="nope")) == {"store": "", "text": "", "lines": []}
+
+
+def test_a_line_matches_its_text_despite_spacing_and_case():
+    lines = [{"description": "Milk", "raw": "milk 1L 900.00"}]
+    out = ad.clean_receipt(ad.Receipt(text="Milk  1L   900.00", lines=lines))
+    assert len(out["lines"]) == 1
+
+
+def test_a_too_big_picture_is_refused_without_asking_a_model():
+    big = {"image_b64": base64.b64encode(b"x" * (4 * 1024 * 1024 + 1)).decode(), "mime": "image/jpeg", "text": ""}
+    ctx = ReceiptCtx(big, GOOD)
+    with pytest.raises(PermanentError, match="too big"):
+        ad.read_receipt(ctx)
+    assert ctx.calls == []
+    ok = {"image_b64": base64.b64encode(b"x" * (4 * 1024 * 1024)).decode(), "mime": "image/jpeg", "text": ""}
+    assert ad.read_receipt(ReceiptCtx(ok, GOOD))["lines"]
+
+
+def test_nothing_to_read_or_a_broken_picture_fails_plainly():
+    with pytest.raises(PermanentError, match="no receipt"):
+        ad.read_receipt(ReceiptCtx({"image_b64": "", "text": ""}, GOOD))
+    with pytest.raises(PermanentError, match="decoded"):
+        ad.read_receipt(ReceiptCtx({"image_b64": "not base64 !!", "text": ""}, GOOD))
+
+
+def test_a_model_failure_fails_the_job_with_a_message():
+    ctx = ReceiptCtx(picture(), fail=True)
+    with pytest.raises(PermanentError, match="couldn't read this receipt"):
+        ad.read_receipt(ctx)
+    assert ctx.calls[0]["tiers"] == ["V1"]
+
+
+def test_an_answer_with_no_text_or_no_real_lines_is_rejected():
+    with pytest.raises(PermanentError):
+        ad.read_receipt(ReceiptCtx(picture(), {"store": "x", "text": "", "lines": GOOD["lines"]}))
+    with pytest.raises(PermanentError):
+        ad.read_receipt(ReceiptCtx(picture(), {**GOOD, "lines": [{"description": "Ghost", "raw": "Rice 2,500.00"}]}))
+
+
+def test_the_manifest_lets_the_advisor_use_v1():
+    import yaml
+    m = yaml.safe_load((ROOT / "plugins" / "advisor" / "plugin.yaml").read_text(encoding="utf-8"))
+    assert "V1" in m["permissions"]["models"] and "read_receipt" in m["workflows"]
