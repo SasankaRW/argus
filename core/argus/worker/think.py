@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from .. import thread as thread_mod
 from ..ari.ari import not_a_fact
+from ..ari.task_report import TASK_TOOLS, task_actions, task_report
 from ..expressive import tidy
 from ..models import EscalationExhausted
 from .workflows import Context, PermanentError, ToolFailed, workflow
@@ -408,6 +409,9 @@ def said_back(name: str, args: dict, result: Any) -> str | None:
         return "Done."
     if name in ("check_email", "read_email") and isinstance(result, dict):
         return mail_said(name, result)
+    report = task_report(name, args, result)  # a task on the Workstation: what Ari did and what it found
+    if report:
+        return report["say"]
     if name in WORKSTATION_SAYS and isinstance(result, dict):  # Ari's Workstation: done, or what went wrong
         if not result.get("done"):
             return spoken(str(result.get("problem") or "That didn't work.")).rstrip(".") + "."
@@ -421,7 +425,7 @@ WORKSTATION_SAYS = {"search_in_browser": "Searched {q} on my workstation. Want i
                     "play_on_spotify": "Playing {p}.",
                     "browse_on_workstation": "It's open on my workstation.",
                     "open_on_workstation": "{w} is open on my workstation.",
-                    "move_window_to_me": "Here you go.", "fill_form": "{a}",
+                    "move_window_to_me": "Here you go.",
                     "take_window": "Got it, {w} is on my workstation now."}
 
 
@@ -1256,7 +1260,8 @@ def spoken(text: str, limit: int = 600) -> str:
 
 def _clip(v: Any, n: int = 1500) -> Any:
     if isinstance(v, dict) and isinstance(v.get("trace"), list):  # an app task's step by step stays on its own job
-        v = {**{k: x for k, x in v.items() if k != "trace"}, "steps": len(v["trace"])}
+        v = {**{k: x for k, x in v.items() if k != "trace"}, "steps": len(v["trace"]),
+             "did": task_actions(v["trace"])[:6]}  # what it did, in words, for the report (never typed values)
     s = json.dumps(v, ensure_ascii=False, default=str)
     return v if len(s) <= n else s[:n] + "…"
 
@@ -1491,7 +1496,9 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
             line = said_back(name, args, res)
             if line:
                 ask = mail_follow_up(name, res)
-                return {"reply": line, "used": [got], **({"pending": ask} if ask else {})}
+                more = (task_report(name, args, res) or {}).get("text")  # the chat gets the fuller report
+                return {"reply": line, "used": [got], **({"text": more} if more else {}),
+                        **({"pending": ask} if ask else {})}
         if name == "open_app" and "error" not in got:
             app = args["name"].strip()
             return {"reply": f"Opening {app[:1].upper()}{app[1:]}.",
@@ -1586,6 +1593,13 @@ def _think(ctx: Context, text: str) -> dict[str, Any]:
                     return {"tool": s["tool"], "args": s["args"], "error": str(e)[:300], **mark}
 
             done.append(ctx.step(f"tool {i + 1}: {s['tool']}", use))
+            if s["tool"] in TASK_TOOLS and "error" not in done[-1] and not (plan and i < len(plan) - 1):
+                # a Workstation task as the last step: Ari says what it did and found, in code, not a model's guess
+                res = done[-1].get("result")
+                line = said_back(s["tool"], s["args"], res)
+                more = (task_report(s["tool"], s["args"], res) or {}).get("text")
+                if line:
+                    return {"reply": line, "used": done, **({"text": more} if more else {})}
             if s["tool"] in ("check_email", "read_email") and "error" not in done[-1]:
                 # your mail is read out in code, as on the direct route: a second model call tends to only promise
                 line = said_back(s["tool"], s["args"], done[-1].get("result"))
