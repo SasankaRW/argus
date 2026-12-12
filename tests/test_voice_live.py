@@ -533,3 +533,94 @@ def test_the_playback_guard_tells_aris_own_voice_from_a_video():
     assert not g.others
     g.played(0.2)  # a video starts
     assert g.others
+
+
+# ---- turn taking: waiting at mid-sentence pauses, interrupting less
+
+
+def test_endings_open_closed_or_unknown():
+    for text in ("remind me to call my", "I want to go and", "so, um", "can you", "what's the", "then,", "and..."):
+        assert vl.ending(text) == "open", text
+    for text in ("what time is it?", "turn off the lights", "open Spotify.", "stop!"):
+        assert vl.ending(text) == "closed", text
+    assert vl.ending("") == "" and vl.ending("the weather in Colombo") == ""
+
+
+def _said(words, finished=None):
+    return vl.Turns(finished=finished, words=lambda: words)
+
+
+def test_an_unfinished_ending_waits_longer_than_the_usual_pause():
+    t = _said("remind me to call my")
+    feed(t, 1.0, 0.9)
+    assert feed(t, 1.8, 0.1) == []  # the usual 0.8 s has long passed
+    assert feed(t, 0.4, 0.1) == ["end"]  # 2.0 s = 0.8 x 2.5
+
+
+def test_a_finished_ending_does_not_wait_longer():
+    t = _said("what time is it?")
+    feed(t, 1.0, 0.9)
+    assert feed(t, 0.5, 0.1) == []
+    assert feed(t, 0.2, 0.1) == ["end"]  # 0.6 s: a bit shorter than 0.8
+    t = vl.Turns()  # no words known: exactly as before
+    feed(t, 1.0, 0.9)
+    assert feed(t, 0.7, 0.1) == []
+    assert feed(t, 0.2, 0.1) == ["end"]
+
+
+def test_the_wait_has_a_hard_maximum():
+    t = vl.Turns(words=lambda: "and", open_max_s=1.5)  # 0.8 x 2.5 = 2.0 is capped at 1.5
+    feed(t, 1.0, 0.9)
+    assert feed(t, 1.4, 0.1) == []
+    assert feed(t, 0.2, 0.1) == ["end"]
+    t = _said("remind me to", finished=lambda a: 0.0)  # the model never says finished: the maximum still ends it
+    feed(t, 1.0, 0.9)
+    assert feed(t, 2.9, 0.1) == []  # the default maximum is 3 s
+    assert feed(t, 0.2, 0.1) == ["end"]
+
+
+def test_smart_turn_finished_is_held_back_after_an_unfinished_ending():
+    asked = []
+    t = _said("call my", finished=lambda a: asked.append(1) or 0.9)
+    feed(t, 1.0, 0.9)
+    assert feed(t, 1.8, 0.1) == []  # the model said finished at 0.2 s; the words say wait
+    assert feed(t, 0.4, 0.1) == ["end"]
+    assert len(asked) == 1
+    t = _said("what time is it?", finished=lambda a: 0.9)
+    feed(t, 1.0, 0.9)
+    assert feed(t, 0.3, 0.1) == ["end"]  # a finished ending: the model decides at once, as before
+
+
+def test_going_on_after_the_pause_keeps_the_turn_going():
+    words = ["and my"]
+    t = vl.Turns(words=lambda: words[0])
+    feed(t, 1.0, 0.9)
+    assert feed(t, 1.0, 0.1) == []
+    feed(t, 0.5, 0.9)
+    words[0] = "and my sister is coming."
+    assert feed(t, 0.5, 0.1) == []
+    assert feed(t, 0.2, 0.1) == ["end"]
+
+
+def test_a_failing_words_hint_changes_nothing():
+    def boom() -> str:
+        raise RuntimeError("no words")
+
+    t = vl.Turns(words=boom)
+    feed(t, 1.0, 0.9)
+    assert feed(t, 0.9, 0.1) == ["end"]
+
+
+def test_a_short_noise_over_ari_does_not_interrupt_but_speech_does():
+    t = vl.Turns(barge_s=0.5)
+    assert feed(t, 0.4, 0.95, ari=True) == []  # a cough, a click, a quick "yeah"
+    assert feed(t, 1.0, 0.1, ari=True) == []
+    assert feed(t, 0.4, 0.95, ari=True) == []
+    assert feed(t, 0.3, 0.95, ari=True) == ["barge"]  # 0.5 s of clear speech, in a row
+
+
+def test_backchannels_are_recognised():
+    for text in ("mm", "Yeah.", "okay", "uh huh", "Right, yeah", "mm-hmm"):
+        assert vl.is_backchannel(text), text
+    for text in ("yeah but stop", "wait", "no", ""):
+        assert not vl.is_backchannel(text), text

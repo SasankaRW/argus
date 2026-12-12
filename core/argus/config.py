@@ -439,6 +439,14 @@ class AriConfig(_Strict):
     # stream of words); talk over Ari to interrupt; "thanks Ari" ends it. Smart Turn (downloaded once) knows when
     # you've finished a sentence.
     talk_idle_s: int = Field(10, ge=5, le=300)
+    # Ari waits when you pause mid-sentence: after words that sound unfinished ("and", "remind me to", "can you", a
+    # comma) the silence that ends your turn is this many times longer (needs the live words on). 1: no extra wait.
+    wait_at_pauses: float = Field(2.5, ge=1, le=4)
+    # The longest Ari ever waits in silence for an unfinished sentence, in seconds (so it never hangs on a pause).
+    wait_max_s: float = Field(3.0, ge=1, le=8)
+    # Talking over Ari only interrupts after this much clear, unbroken speech, in milliseconds; coughs, clicks and
+    # a quick "mm" or "yeah" are shorter and don't stop it. Lower: easier to interrupt.
+    barge_in_ms: int = Field(500, ge=200, le=1500)
     # Names Ari should expect to hear (people, apps, places): Whisper is biased towards these spellings. Names in
     # what Ari remembers are added by themselves.
     vocabulary: list[str] = Field(default_factory=list)

@@ -6,10 +6,11 @@ What modern voice agents do (Pipecat, LiveKit Agents, OpenAI Realtime), done loc
    0.2 s of voice. Without it, a loudness gate does the same job, less well.
 2. End of turn: a short pause doesn't mean you're done. When you pause, Smart Turn v3 (an 8 MB model that listens
    to how the sentence sounds) says whether you finished; if not, Ari waits (up to 2.5 s of silence) so you can
-   finish the thought. Without the model, 0.8 s of silence ends the turn.
+   finish the thought. Without the model, 0.8 s of silence ends the turn. The words so far count too: after "and",
+   "remind me to" or a comma Ari waits 2.5x longer (3 s at most), after a full question a little less.
 3. Conversation mode: after "Hey Ari" you just talk back and forth; it ends after 20 s of quiet, or when you say
    "thanks Ari" / "that's all" / "bye".
-4. Barge-in: while Ari talks, your voice (clearly louder than the speakers' echo, for 0.3 s) pauses it at once.
+4. Barge-in: while Ari talks, your voice (clearly louder than the speakers' echo, for 0.5 s) pauses it at once.
    What you said is written down: Ari's own words coming back, or just "mm" / "yeah", and it carries on where it
    paused (false-interruption recovery); anything else stops it, and what you said is the next turn.
 5. Sentence by sentence: the answer is spoken a sentence at a time, the first one as soon as it is ready.
@@ -200,6 +201,47 @@ class SmartTurn:
         return float(np.asarray(self.s.run(None, {"input_features": feats})[0]).reshape(-1)[0])
 
 
+# ------------------------------------------------------------------ does the sentence sound finished?
+
+# Words a sentence does not stop on: after one of these you are about to say more
+_OPEN_WORDS = frozenset(("and but or so because the a an to of with for um uh er erm like if then my your our their "
+                         "that which who in on at from about as than also plus cause cos by into onto his her its "
+                         "is are was were am be i i'm").split())
+# "can you", "what's the", "remind me to": a request that has only just begun
+_DANGLING = re.compile(r"(?:\b(?:can|could|would|will) you|\bwhat(?:'s| is) (?:the|my|a)|\bhow (?:do|can|would) i|"
+                       r"\b(?:tell|remind|show|give|help) me(?: to)?|\bi (?:want|need|'d like|would like) to|"
+                       r"\bplease)\W*$", re.I)
+# Short requests that are complete as they stand, even said without a full stop
+_COMMAND = re.compile(r"^\W*(?:open|close|play|pause|stop|resume|skip|mute|unmute|lock|cancel|next|previous|"
+                      r"turn (?:on|off|up|down)|set|what time|what's the time|what's the weather|"
+                      r"how's the weather|thanks?|that's all)\b.*\w\W*$", re.I)
+
+
+def ending(text: str) -> str:
+    """How the words so far end: "open" (more is coming: "remind me to call my", a trailing comma), "closed" (a full
+    question or a known command) or "" (can't tell: also when nothing was heard yet)."""
+    t = " ".join((text or "").split())
+    if not t:
+        return ""
+    if t.endswith(("?", "!")):
+        return "closed"
+    if t.endswith((",", "...", "\u2026", ";", ":", "-")):
+        return "open"
+    words = re.findall(r"[\w']+", t.lower())
+    if not words:
+        return ""
+    if words[-1] in _OPEN_WORDS or _DANGLING.search(t):
+        return "open"
+    if t.endswith(".") or _COMMAND.match(t):
+        return "closed"
+    return ""
+
+
+def is_backchannel(text: str) -> bool:
+    """Only "mm", "yeah", "okay", "uh huh", "right": you are listening, not taking over."""
+    return bool(BACKCHANNEL.match(text or ""))
+
+
 # ------------------------------------------------------------------ turns: who is talking, when you're done
 
 
@@ -218,17 +260,25 @@ class Turns:
     on: float = 0.5  # voice score that counts as voice
     off: float = 0.35  # ... and as silence
     barge_on: float = 0.8  # while Ari talks: a stricter score (its own voice comes back through the mic)
-    barge_s: float = 0.3
+    barge_s: float = 0.3  # voice this long, in a row, over Ari's talking = interrupting (the listener passes 0.5)
+    # What you have said so far, in words (the island's live words), or "" when not known: lets a pause after "and" or
+    # "remind me to" wait longer than one after "what time is it?". None: only the sound decides, as before.
+    words: Callable[[], str] | None = None
+    open_factor: float = 2.5  # an unfinished ending needs this many times the usual silence...
+    open_max_s: float = 3.0  # ...but never more than this (the hard maximum for an unfinished ending)
+    closed_factor: float = 0.75  # a finished ending needs this much of the usual silence (no model only)
     _pre: deque = field(default_factory=lambda: deque(maxlen=13))
     _buf: list = field(default_factory=list)
     _voice_s: float = 0.0
     _quiet_s: float = 0.0
     _talking: bool = False
     _asked_at_quiet: float = -1.0
+    _verdict: bool | None = None  # Smart Turn's answer for this pause
     quiet_at_end: float = 0.0  # how long it had been quiet when the last turn ended
 
     def reset(self) -> None:
         self._buf, self._voice_s, self._quiet_s, self._talking, self._asked_at_quiet = [], 0.0, 0.0, False, -1.0
+        self._verdict = None
         self._pre.clear()
 
     @property
@@ -245,31 +295,51 @@ class Turns:
             need = self.barge_s if ari_talking else self.start_s
             if self._voice_s >= need:
                 self._talking, self._buf, self._quiet_s, self._asked_at_quiet = True, list(self._pre), 0.0, -1.0
+                self._verdict = None
                 self._pre.clear()
                 return ("barge", None) if ari_talking else ("start", None)
             return None
         self._buf.append(frame)
         self._quiet_s = self._quiet_s + dt if voice < self.off else 0.0
         if self._quiet_s == 0.0:
-            self._asked_at_quiet = -1.0
+            self._asked_at_quiet, self._verdict = -1.0, None
         if len(self._buf) * dt >= self.max_turn_s:
             return self._end()
+        how = self._how_it_ends() if self._quiet_s >= self.pause_s else ""
         if self.finished is None:
-            return self._end() if self._quiet_s >= self.no_model_pause_s else None
-        if self._quiet_s >= self.max_pause_s:
+            need = self.no_model_pause_s
+            if how == "open":
+                need = min(need * self.open_factor, self.open_max_s)
+            elif how == "closed":
+                need = need * self.closed_factor
+            return self._end() if self._quiet_s >= need else None
+        # Smart Turn is asked once per pause. An unfinished ending ("...and my") does not take its "finished" yet:
+        # it waits for a longer silence (open_factor x the usual 0.8 s, never past open_max_s), then goes by the verdict
+        hold = min(self.no_model_pause_s * self.open_factor, self.open_max_s) if how == "open" else 0.0
+        if self._quiet_s >= (self.open_max_s if how == "open" else self.max_pause_s):
             return self._end()
         if self._quiet_s >= self.pause_s and self._asked_at_quiet < 0:
             self._asked_at_quiet = self._quiet_s  # ask once per pause
             import numpy as np
 
             try:
-                done = self.finished(np.concatenate(self._buf)) >= 0.5
+                self._verdict = self.finished(np.concatenate(self._buf)) >= 0.5
             except Exception as e:  # noqa: BLE001 - fall back to silence
                 log.warning("smart turn failed", extra={"error": str(e)[:200]})
-                done = self._quiet_s >= self.no_model_pause_s
-            if done:
-                return self._end()
+                self._verdict = self._quiet_s >= self.no_model_pause_s
+        if self._verdict and self._quiet_s >= hold:
+            return self._end()
         return None
+
+    def _how_it_ends(self) -> str:
+        """"open", "closed" or "" for the words so far (see `ending`); "" when the words aren't known."""
+        if self.words is None:
+            return ""
+        try:
+            return ending(self.words())
+        except Exception as e:  # noqa: BLE001 - the words are only a hint
+            log.info("words for the turn failed", extra={"error": str(e)[:100]})
+            return ""
 
     def so_far(self, seconds: float = 10.0) -> Any:
         """The last `seconds` of what you are saying now (for the live words on the island)."""
@@ -327,7 +397,7 @@ def misheard_wake_rest(text: str) -> str | None:
 BYE = re.compile(r"^\W*(?:(?:ok(?:ay)?|thanks?|thank you|cheers)[\s,]*(?:ari)?[\s,.!]*)?(?:that'?s all|that is all|"
                  r"bye|good ?bye|see you|that'?ll be all|nothing else|i'?m done|stop listening)\b|"
                  r"^\W*(?:thanks?|thank you)(?:[\s,]+ari)?\W*$", re.I)
-_BC = r"(?:mm+|hmm+|uh[- ]?huh|mhm|yeah|yep|yes|ok(?:ay)?|right|sure|i see|got it|cool|nice|aha|oh)"
+_BC = r"(?:mm+[- ]?hm+|mm+|hmm+|uh[- ]?huh|mhm|yeah|yep|yes|ok(?:ay)?|right|sure|i see|got it|cool|nice|aha|oh)"
 BACKCHANNEL = re.compile(rf"^\W*{_BC}(?:[\s,.]+{_BC})*\W*$", re.I)
 
 
@@ -508,6 +578,11 @@ class Talk:
     @property
     def in_conversation(self) -> bool:
         return self.clock() < self.in_talk_until
+
+    @property
+    def live_text(self) -> str:
+        """What you have said in the turn so far, as last heard (empty before the first look)."""
+        return self._live_text
 
     @property
     def waiting(self) -> bool:
