@@ -285,6 +285,12 @@ daily cap.
   - **The real mouse** is the last resort, for apps that ignore Ari's own clicks: Ari switches to its
     workstation, clicks once and comes back. It does this on its own only after you haven't touched the PC for 5
     seconds; otherwise it asks first.
+  - **Scores:** every finished task (websites, apps, forms, search, Spotify, open an app; not moving or listing
+    windows) is scored done, partly done (handed to you, step limit reached, stopped after real progress) or failed
+    (the job failed, you said no, nothing worked). Each task is kept as a `workstation.scored` event (what was asked, the score, the steps and
+    the problem, in short; events are kept 90 days) and the score is added to the job's result. `GET /workstation/scores?days=7` (1 to 90) lists the
+    newest 50 with counts per score and per workflow; ask Ari "how are your tasks going?" for "this week: 12 done,
+    3 partly, 1 failed".
   - **Which vision model?** `python -m argus.vision_test <folder>` compares models on your own screenshots
     (`cases.yaml`: picture, goal, the right box). For UI-TARS-1.5-7B add `@thousand` to its name. Put the winner in
     `models.tiers.V1`.

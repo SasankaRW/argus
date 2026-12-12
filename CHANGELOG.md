@@ -34,6 +34,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Wishlist prices:** "Check my watches now" updates Life Hub's prices and checked times even when nothing changed, and two pages of the same shop on one wishlist item each get their own watch instead of replacing each other.
 
+- **Ari's Workstation:** each finished task is scored done, partly done or failed; ask Ari "how are your tasks going?" or open `/workstation/scores`.
+
 - **Models in Helios:** add a model (already in Ollama, downloaded by name on the PC with progress, or Claude) and choose which models each kind of work uses, in order (Ari's chat, tools and vision, each plugin, everything else). Private work and pictures stay on your machines.
 
 - **Security:** every open port, grouped by who can reach it; Security is in the phone's More list.

@@ -207,7 +207,7 @@ there is never a state change without its event, or an approval without its noti
 - **Plugins:** `plugin_state` (settings, state), `files_seen`
 - **Ari:** `ari_turns`, `ari_memory` (+ full-text index)
 - **Learning:** `playbooks`, `samples`, `lessons`
-- **Other:** `time_saved`, `held_notes`
+- **Other:** `time_saved`, `workstation_scores`, `held_notes`
 
 </details>
 
