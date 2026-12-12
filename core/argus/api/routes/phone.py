@@ -6,11 +6,12 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query
 
+from ...devices.power import is_home
 from ...devices.presence import describe_phone
 from ...events import insert_event
 from ...outbox import add_message, phone_message
 from ...tools import Tool
-from ..schemas import InboxAck
+from ..schemas import InboxAck, PhoneArrived
 from ._deps import Deps
 
 
@@ -91,6 +92,39 @@ def build_router(deps: Deps) -> APIRouter:
     @router.post("/phone/inbox/ack", dependencies=guarded)
     async def phone_inbox_ack(body: InboxAck) -> dict:
         return {"acked": await argus.outbox.inbox_ack(body.ids)}
+
+    @router.post("/phone/arrived", dependencies=guarded)
+    async def phone_arrived(body: PhoneArrived) -> dict:
+        """The phone joined a Wi-Fi network. If that is home, the PC is off, Sas was away a while and Wake-on-LAN is
+        set up, ask on the phone "You're home. Wake the PC?" with one Wake button. This never wakes anything: the
+        packet is sent only when the button is pressed (POST /power/wake)."""
+        cfg = argus.cfg.power
+        if not cfg.arrive_prompt:
+            return {"prompted": False, "why": "off"}
+        if not is_home(body.wifi_ip, argus.power.find_networks() + cfg.home_networks):
+            return {"prompted": False, "why": "not home"}
+        if not cfg.pc_mac:
+            return {"prompted": False, "why": "no wake"}
+        needs = set(cfg.pc_needs)
+        if any(w["state"] == "online" and set(w["capabilities"]) & needs for w in await argus.registry.workers()):
+            return {"prompted": False, "why": "pc on"}
+
+        def fn(conn):
+            now = time.time()
+            since = now - cfg.arrive_prompt_cooldown_minutes * 60
+            if conn.execute("SELECT 1 FROM events WHERE kind = 'power.arrive_prompt' AND at > ?", (since,)).fetchone():
+                return False
+            add_message(conn, now, "phone", phone_message(
+                "You're home", "Wake the PC?", tags=["house"],
+                actions=[{"action": "http", "label": "Wake", "url": "/power/wake", "method": "POST", "clear": True}]),
+                dedupe_key=f"power-arrive:{int(now)}")
+            insert_event(conn, now, "power.arrive_prompt", src="phone", dst="power")
+            return True
+
+        if not await argus.store.write(fn):
+            return {"prompted": False, "why": "recently"}
+        argus.outbox.poke()
+        return {"prompted": True}
 
     @router.get("/phone/notifications", dependencies=guarded)
     async def phone_notifications(limit: int = Query(50, ge=1, le=200)) -> dict:

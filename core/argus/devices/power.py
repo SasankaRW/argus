@@ -43,10 +43,9 @@ WAKE_COPIES = 3  # magic packets are UDP: send each a few times
 NOT_LAN = ("lo", "tailscale", "docker", "br-", "veth", "virbr", "wg", "zt", "tun", "tap")
 
 
-def broadcasts_from(ip_json: list[dict]) -> list[tuple[str, str]]:
-    """(this machine's address, its network's broadcast) for each home-network card, from `ip -j -4 addr`. Tailscale,
-    Docker, VPNs and loopback are skipped: a wake packet must go out on the wire the PC is on."""
-    out: list[tuple[str, str]] = []
+def _lan_cards(ip_json: list[dict]):
+    """(address, network, broadcast) for each home-network card in `ip -j -4 addr`. Tailscale, Docker, VPNs and
+    loopback are skipped: they are not the home network."""
     for card in ip_json:
         name = str(card.get("ifname") or "")
         if name.startswith(NOT_LAN) or "UP" not in (card.get("flags") or []):
@@ -60,19 +59,55 @@ def broadcasts_from(ip_json: list[dict]) -> list[tuple[str, str]]:
                 continue
             if not net.is_private or net.subnet_of(ipaddress.ip_network("100.64.0.0/10")) or net.prefixlen >= 31:
                 continue
-            out.append((str(a["local"]), str(a.get("broadcast") or net.broadcast_address)))
-    return out
+            yield str(a["local"]), net, str(a.get("broadcast") or net.broadcast_address)
+
+
+def broadcasts_from(ip_json: list[dict]) -> list[tuple[str, str]]:
+    """(this machine's address, its network's broadcast) for each home-network card, from `ip -j -4 addr`. A wake
+    packet must go out on the wire the PC is on."""
+    return [(local, bcast) for local, _net, bcast in _lan_cards(ip_json)]
+
+
+def networks_from(ip_json: list[dict]) -> list[str]:
+    """The home networks this machine is on (CIDRs like 192.168.8.0/24), from `ip -j -4 addr`."""
+    return [str(net) for _local, net, _b in _lan_cards(ip_json)]
+
+
+def _ip_addr() -> list[dict]:  # pragma: no cover - asks the system
+    if not sys.platform.startswith("linux"):
+        return []
+    try:
+        p = subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True, text=True, timeout=5)
+        return json.loads(p.stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def lan_networks() -> list[str]:  # pragma: no cover - asks the system
+    """The home networks of this machine (Linux: `ip`; elsewhere none: set `power.home_networks`)."""
+    return networks_from(_ip_addr())
+
+
+def is_home(phone_ip: str, networks: list[str]) -> bool:
+    """Is the phone's address inside one of these networks (CIDRs)? A bad address or network is "no"."""
+    try:
+        ip = ipaddress.ip_address(phone_ip)
+    except ValueError:
+        return False
+    for n in networks:
+        try:
+            if ip in ipaddress.ip_network(n, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def lan_broadcasts() -> list[tuple[str, str]]:  # pragma: no cover - asks the system
     """The home-network cards of this machine (Linux: `ip`; elsewhere none, the configured address is used)."""
     if not sys.platform.startswith("linux"):
         return []
-    try:
-        p = subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True, text=True, timeout=5)
-        return broadcasts_from(json.loads(p.stdout or "[]"))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return []
+    return broadcasts_from(_ip_addr())
 
 
 WAKE_HINT = ("The PC didn't come online. On the PC: the network card's \"Wake on Magic Packet\" on, Windows Fast "
@@ -115,6 +150,7 @@ class PowerManager:
         self.held = False
         self.jobs = None  # JobStore, set by Argus: the shutdown is a job for the PC's worker
         self.find_lans: Callable[[], list[tuple[str, str]]] = lan_broadcasts
+        self.find_networks: Callable[[], list[str]] = lan_networks  # the laptop's own home networks (injectable)
         self.neighbour: Callable[[str], dict[str, Any] | None] = neighbour_of
         self.wake_check: dict[str, Any] | None = None  # the last wake: {at, to, result: waiting|online|no_answer}
 

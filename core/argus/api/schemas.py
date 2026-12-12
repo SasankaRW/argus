@@ -26,6 +26,12 @@ class InboxAck(BaseModel):
     ids: list[str] = Field(default_factory=list, max_length=100)
 
 
+class PhoneArrived(BaseModel):
+    """The phone joined a Wi-Fi network: its own address there (no network name, no location)."""
+    wifi_ip: str = Field(min_length=7, max_length=15)
+    prefix: int = Field(24, ge=8, le=30)
+
+
 class RegisterWorker(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     host: str = Field(min_length=1, max_length=100)

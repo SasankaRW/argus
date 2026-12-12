@@ -264,6 +264,13 @@ class PowerConfig(_Strict):
     shutdown_delay_seconds: int = Field(60, ge=0, le=3600)  # time to cancel a shutdown or restart
     warn_minutes: float = Field(5, ge=0, le=120)  # real mode: phone warning this long before an automatic shutdown
     shutdown_manual_sessions: bool = False  # real mode: also shut down a PC you switched on yourself
+    # When the phone joins the home Wi-Fi and the PC is off, ask "You're home. Wake the PC?" (one Wake button; it
+    # never wakes by itself). Needs pc_mac. Not asked again for arrive_prompt_cooldown_minutes.
+    arrive_prompt: bool = True
+    arrive_prompt_cooldown_minutes: float = Field(120, ge=1, le=7 * 24 * 60)
+    # Home = the phone's Wi-Fi address is inside one of this machine's own networks. List networks here (CIDRs, like
+    # 192.168.8.0/24) when argusd can't tell (not Linux) or the phone is on another network (a guest or mesh one).
+    home_networks: list[str] = Field(default_factory=list)
     # Wake the PC by itself when GPU/desktop work is waiting. Off: only the Wake button or asking Ari turns it on,
     # and PC work waits until the PC is on.
     auto_wake: bool = False
@@ -278,6 +285,19 @@ class PowerConfig(_Strict):
         if len(h) != 12:
             raise ValueError(f"pc_mac {v!r} is not a MAC address like 04:7C:16:AB:CD:EF")
         return ":".join(h[i:i + 2] for i in range(0, 12, 2)).upper()
+
+    @field_validator("home_networks")
+    @classmethod
+    def _home_networks(cls, v: list[str]) -> list[str]:
+        import ipaddress
+
+        out = []
+        for n in v:
+            try:
+                out.append(str(ipaddress.ip_network(str(n).strip(), strict=False)))
+            except ValueError:
+                raise ValueError(f"home_networks entry {n!r} is not a network like 192.168.8.0/24") from None
+        return out
 
     @field_validator("pc_ip")
     @classmethod

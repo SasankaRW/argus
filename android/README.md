@@ -36,6 +36,8 @@ To change the address later (the laptop move): long-press the Argus icon > Conne
   (capability `phone`; runs only the `phone` plugin's jobs). It restarts after a reboot, after an app update, and
   every 15 minutes if Android stopped it. When the phone is off or off Tailscale, messages wait on the PC
   (`notify.keep_hours`, 48 h) and arrive when it is back.
-- Notification buttons (Approve / Reject) call your Argus with the one-time link, then clear the notification.
+- When the phone joins a Wi-Fi network it tells Argus its own address there (no network name, no location), so Argus
+  can ask "You're home. Wake the PC?" with a Wake button. The phone never wakes anything by itself.
+- Notification buttons (Approve / Reject / Wake) call your Argus with the one-time link, then clear the notification.
 - Opening apps, links and timers from the background needs "display over other apps"; without it, Ari's request
   shows as a notification you tap.
