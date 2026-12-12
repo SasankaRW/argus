@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
-import { Empty } from "./kit";
+import { Empty, useActiveChipInView } from "./kit";
 
 type Entry = { source: string; ts: string | null; level: string; logger: string | null; msg: string; extra: Record<string, unknown> };
 type Source = { name: string; size: number; modified: number };
@@ -30,6 +30,7 @@ export function LogsView() {
   const [sources, setSources] = useState<Source[]>([]);
   const [pick, setPick] = useState("all");
   const [level, setLevel] = useState("all");
+  useActiveChipInView(pick + level);
   const [q, setQ] = useState("");
   const [paused, setPaused] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);

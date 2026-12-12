@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ArgusEvent, Job } from "./api";
 import { ago, tone } from "./format";
 import type { Selection } from "./mapInfo";
-import { HoldButton } from "./m3";
+import { HoldButton, useIsPhone } from "./m3";
 
 type Power = { mode: string; state: string; idle_since: number | null; idle_minutes: number; pc_online: boolean;
   shutdown_at: number | null; woken_by_argus: boolean;
@@ -33,6 +33,8 @@ export function PowerControls({ events, onSelect, compact = false }: { events: A
   const [p, reload] = usePower(events);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const phone = useIsPhone();
+  const [explain, setExplain] = useState(false);  // phone: the set-up detail stays folded until asked for
   if (!p) return <div className="tip">Loading…</div>;
 
   // a shutdown or restart that ran in the last `delay` seconds can still be cancelled
@@ -67,7 +69,7 @@ export function PowerControls({ events, onSelect, compact = false }: { events: A
           Auto power ({p.mode}): {p.state === "busy" ? "PC has work" : p.state === "would_shutdown" ? "would shut it down now (idle)"
             : p.state === "held" ? "kept on until the PC has work again" : p.state === "warned" ? "warned on the phone; shutting down soon"
             : p.state === "shutting_down" ? "shutting down" : p.state === "idle" && p.idle_since ? `idle for ${ago(p.idle_since).replace(/ ago$/, "")}; shuts down after ${p.idle_minutes} min${p.mode === "real" && !p.woken_by_argus ? " (only when Argus woke it)" : ""}` : p.state}
-          {p.mode === "simulated" ? " — only logged while developing; these buttons act for real." : ""}
+          {p.mode === "simulated" && !(phone && !explain) ? " — only logged while developing; these buttons act for real." : ""}
         </div>
       )}
       {(
@@ -100,7 +102,12 @@ export function PowerControls({ events, onSelect, compact = false }: { events: A
       {p.wake_check?.result === "online" && p.wake_check.after_s !== undefined && Date.now() / 1000 - p.wake_check.at < 600 && (
         <div className="tip">Woke up {p.wake_check.after_s} s after the signal.</div>
       )}
-      {!p.wol && !compact && <div className="tip">Wake needs the PC's network card address: set <code>power.pc_mac</code> in argus.yaml (from <code>ipconfig /all</code>). It works once Argus runs on the laptop; while Argus runs on the PC itself there is nothing to wake it.</div>}
+      {!p.wol && !compact && phone && (
+        <div className="tip">
+          Wake isn't set up yet. <button type="button" className="sn-link" aria-expanded={explain} onClick={() => setExplain(!explain)}>{explain ? "Hide" : "Explain"}</button>
+        </div>
+      )}
+      {!p.wol && !compact && (!phone || explain) && <div className="tip">Wake needs the PC's network card address: set <code>power.pc_mac</code> in argus.yaml (from <code>ipconfig /all</code>). It works once Argus runs on the laptop; while Argus runs on the PC itself there is nothing to wake it.</div>}
       {!compact && p.recent.length > 0 && (
         <>
           <div className="sect">Recent</div>

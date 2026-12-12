@@ -3,6 +3,7 @@ import { api, Approval, ArgusEvent, Job, Status } from "./api";
 import { startOfDay, useJobs } from "./jobsFeed";
 import { ApprovalCard } from "./Inspector";
 import type { IconName } from "./icons";
+import { PhoneHead } from "./kit";
 import { COOKIE, IconTile, Ms, Tone } from "./m3";
 
 // Helios on the phone, in Material 3 Expressive (design/material3): a greeting header, a status card, tonal cards on
@@ -126,12 +127,7 @@ export function PhoneHeader({ status, live, title, down = false, onBell }: { sta
   }, []);
   const s = statusLine(status, live, down);
   if (title) {
-    return (
-      <header className="sn-head">
-        <h1 className="sn-h1">{title}</h1>
-        <div className="sn-status"><span className={`sn-dot d-${s.tone}`} />{s.text}</div>
-      </header>
-    );
+    return <PhoneHead title={title} tone={s.tone} text={s.text} />;
   }
   const date = now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
   return (

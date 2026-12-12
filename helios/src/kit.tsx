@@ -2,7 +2,7 @@
 // so the pages read as one product. Styles live in kit.css.
 import { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from "react";
 import { Status } from "./api";
-import { IconTile } from "./m3";
+import { COOKIE, IconTile, Ms } from "./m3";
 import type { Tone } from "./m3";
 import type { IconName } from "./icons";
 
@@ -148,6 +148,25 @@ export function PageHead({ meta, live, children }: { meta: PageMeta; live: boole
   );
 }
 
+// The phone's page header, built once and used by every page except Home (which has its greeting): the page's name,
+// the one-line status under it, and the scalloped status badge on the right (green all fine, purple needs a look, red
+// can't reach Argus), so every page opens the same way as the Home board.
+export function PhoneHead({ title, tone, text }: { title: string; tone: "green" | "amber" | "coral"; text: string }) {
+  const icon: IconName = tone === "green" ? "check" : tone === "amber" ? "info" : "cloud_off";
+  return (
+    <header className="sn-head page">
+      <div className="sn-head-t">
+        <h1 className="sn-h1">{title}</h1>
+        <div className="sn-status"><span className={`sn-dot d-${tone}`} />{text}</div>
+      </div>
+      <div className={`sn-cookie sm ck-${tone}`} aria-hidden="true">
+        <svg className="cookie" viewBox="-36 -36 72 72"><path d={COOKIE} /></svg>
+        <Ms n={icon} fill />
+      </div>
+    </header>
+  );
+}
+
 export function Skeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div className="skel panel" aria-busy="true" aria-label="Loading">
@@ -209,4 +228,12 @@ export class PageBoundary extends Component<{ children: ReactNode; name: string 
       </div>
     );
   }
+}
+
+// On the phone a row of filter chips scrolls sideways inside itself; keep the chosen chip in view when it changes.
+export function useActiveChipInView(dep: unknown) {
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>(".phone2 .seg [aria-pressed='true']")
+      .forEach((el) => el.scrollIntoView({ inline: "nearest", block: "nearest" }));
+  }, [dep]);
 }

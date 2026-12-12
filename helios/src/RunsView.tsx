@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ArgusEvent, Job } from "./api";
 import { ago, shortId, tone } from "./format";
 import type { Selection } from "./mapInfo";
-import { Empty } from "./kit";
+import { Empty, useActiveChipInView } from "./kit";
 
 const STATES: [string, string][] = [["", "All"], ["running", "Running"], ["queued", "Queued"], ["waiting", "Waiting"], ["succeeded", "Done"], ["retry", "Retry"], ["dead", "Failed"], ["cancelled", "Cancelled"]];
 const PAGE = 100;
@@ -43,6 +43,7 @@ export function RunsView({ events, selected, onSelect }: { events: ArgusEvent[];
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [more, setMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  useActiveChipInView(state);
   // Refresh when any job changes (job.* events), not on every model message.
   const tick = useMemo(() => events.filter((e) => e.kind.startsWith("job.")).map((e) => e.seq).pop() ?? 0, [events]);
 
