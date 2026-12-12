@@ -63,7 +63,8 @@ def build_router(deps: Deps) -> APIRouter:
                 reply, out = f"I couldn't: {e}.", {}
         elif q["kind"] == "remember":
             fact = str(q.get("fact") or "")[:500]
-            await argus.store.write(lambda c: ari_mod.remember(c, fact))
+            asked = await argus.store.read(lambda c: ari_mod.turn_time(c, q["turn"]))  # "Friday" means the one then
+            await argus.store.write(lambda c: ari_mod.remember(c, fact, asked))
             reply, out = "Got it, I'll remember that.", {"remembered": fact}
         elif q["kind"] == "schedule":
             when = ari_mod.When(q["cron"], q["once"], q["say"], "")

@@ -15,7 +15,10 @@ triggers:
   - schedule: {workflow: notes, cron: "20 * * * *"}   # notes from the days that changed, into Ari's memory
   - manual: {workflow: notes, label: Take notes from my diary for Ari's memory now}
 
-workflows: [tell, read, rewrite, tidy, reminders, notes]
+  - schedule: {workflow: ari_notes, cron: "40 * * * *"}   # Ari's own note on today and yesterday, to Life Hub (when push_ari_notes is on)
+  - manual: {workflow: ari_notes, label: Send Ari's day notes to Life Hub now}
+
+workflows: [tell, read, rewrite, tidy, reminders, notes, ari_notes]
 
 permissions:
   files: {read: ["~/Vault/Diary"], write: ["~/Vault/Diary"], edit: ["~/Vault/Diary"], delete: none}
@@ -28,6 +31,7 @@ config:
   model: {type: choice, choices: [claude, local], default: claude, label: "Who writes the entries: Claude, or the local models (nothing leaves your machines)"}
   lifehub_url: {type: text, default: "http://127.0.0.1:8081", label: Life Hub address (where the diary is kept)}
   vault_copy: {type: bool, default: false, label: "Also keep a copy of each day in your notes vault (Diary/<year>/<date>.md)"}
+  push_ari_notes: {type: bool, default: false, label: "Send Ari's own note on each day (what it did, what came up, what it remembered) to Life Hub; turn on once Life Hub has the page"}
   day_starts: {type: int, default: 4, label: "Talk before this hour counts for the day before (4: until 4 am)"}
 
 ari:

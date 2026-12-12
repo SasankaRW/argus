@@ -462,7 +462,25 @@ You talk to Ari from Helios (typing or the mic), the phone, or "Hey Ari" on the 
 order (`ari/ari.py`, then `worker/think.py`):
 
 1. **A pending question?** "yes" / "no" answers it.
-2. **"remember that…"** → `ari_memory` (full-text searchable). "forget…" removes a memory.
+2. **"remember that…"** → `ari_memory` (full-text searchable). "forget…" removes a memory. Taking a memory
+   (`ari.remember`): a day that moves ("my exam is on Friday", "dentist tomorrow") gets its date worked out from
+   when it was said and kept in brackets; a copy that adds nothing only refreshes the old one; a fuller wording
+   replaces it in place; a change to one thing about one person (where they live, where they work, a favourite, "my
+   car is…", or the opposite of a fact) replaces the old fact (other names are other people); the replaced fact is not lost silently: an
+   `ari.memory_replaced` event ({id, old, new, rule}, kept 90 days) says what went, to put back by hand, and the day
+   note lists it as "Replaced: old -> new". Facts that are
+   vague or don't say who they are about ("he lives in Kandy") are refused. A lasting fact in a message about
+   something else (a tool turn: "play Famous, I live in Kandy now") is offered too: from what the model noted, or
+   spotted in code; always after your yes, never with something private used in the chat.
+   **Ari's day note** (`ari/day_note.py`): for each day (4 am to 4 am) what Ari did for you (tools used, failed,
+   questions left open), what came up (the topics Ari keeps for each chat, never your messages) and what it
+   remembered that day. Worked out when asked, by code from the chats, tools and `ari_memory` (no model, no table:
+   deleting a chat or a memory removes it from the note); chats where something private was used show only as
+   "helped with something private". Read it with `GET /ari/days?start=&end=` and `GET /ari/days/{day}` (same token as
+   the other routes): `{day, note: {did, talked_about, remembered, counts}, memories: [{id, fact, kind,
+   created_at}], updated_at}`; `kind` is fact, event, style or diary (notes from the diary are not sent back).
+   With the diary plugin's `push_ari_notes` on, `ari_notes` (hourly) PUTs today's and yesterday's note to Life Hub at
+   `/api/ari-days/<date>`; a 404 means Life Hub has no such page yet and is skipped quietly.
 3. **A time** ("every morning at 7 sort downloads", "remind me in 20 minutes") → a proposed schedule. It is made
    only after your yes.
 4. **Instant rules** ("what's running", "sort downloads") → answered at once from Argus's data.

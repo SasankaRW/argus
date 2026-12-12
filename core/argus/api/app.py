@@ -73,6 +73,7 @@ from .routes import (
     activities,
     approvals,
     ari,
+    ari_days,
     ari_memory,
     ari_timeline,
     ask,
@@ -232,8 +233,8 @@ def create_app(argus: Argus) -> FastAPI:
 
     mcp.register(app, argus, mcp_auth, tools)
 
-    for area in (activities, tools_routes, island, phone, guidance, models, ari, ari_timeline, ari_memory, voice,
-                 plugins,
+    for area in (activities, tools_routes, island, phone, guidance, models, ari, ari_timeline, ari_days, ari_memory,
+                 voice, plugins,
                  shares, ops, events, workers, settings, approvals, schedules, controls, send, tokens_routes,
                  deploy, security, spotify):
         app.include_router(area.build_router(deps))
