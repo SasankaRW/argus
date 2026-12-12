@@ -320,8 +320,9 @@ def ask_text(d: dict) -> str:
     return f"{title}. Okay to go ahead? It's on the island."
 
 
-MIC: dict = {"mic": None, "loudest": None, "busy": None}  # the mic in use, its loudest level in the last minute,
-# and whether you're in a call or a game (then Ari answers in text on the island, not aloud)
+MIC: dict = {"mic": None, "loudest": None, "busy": None, "idle": None}
+# the mic in use, its loudest level in the last minute, seconds since you last used the PC, and whether you're
+# in a call or a game (then Ari answers in text on the island, not aloud)
 _BUSY_AT = [0.0]
 
 
@@ -585,6 +586,7 @@ def live(cfg, client: AriClient, wake_t: Callable, cmd_t: Callable, device,
         last = 0.0
         while True:
             if time.monotonic() - last > 30:
+                MIC["idle"] = round(idle_seconds())  # so Argus knows you're at the PC (the evening check-in)
                 client.here()
                 if time.monotonic() - voc_at[0] > (600 if VOCAB else 30):  # not had it yet: ask again soon
                     client.vocabulary()

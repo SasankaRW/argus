@@ -46,6 +46,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Argus Sentry (part 1):** a small Rust program per machine reports ports, connections, networks and the firewall over a local channel (no network port); Argus keeps per-plugin network traffic and refused calls, scores the ports with YAML rules and checks that Argus itself isn't a risk (`/security/findings`). Read-only; the Security tab and fixes come next.
 
+- **Helios:** builds are the same every time again (the font preloads are listed in a fixed order), so `merge local` no longer fails with "helios_dist wasn't rebuilt" at random.
+
 - **Notes vault:** people, places, groups and things get their own small notes linked to the topics that mention them, so Obsidian's graph view shows what connects to what (coloured by kind); no separate canvas; area pages always list every topic.
 
 - **Power:** when your phone joins the home Wi-Fi and the PC is off, it asks "You're home. Wake the PC?" with one Wake button; it never wakes the PC by itself.
@@ -94,6 +96,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Right-click send icons:** plain glyphs without a background, white on dark and dark on light, clearer at small sizes. Run scripts/send-menu-install.ps1 again.
 
+- **Time check-in:** say "check in" and Ari reads Life Hub's time from Tracker, asks "Anything missing?" and posts your answer ("add 30 minutes to ACME", "skip today") once; every evening from 18:30 she asks once, aloud at the PC or as one phone message.
+
 - **Work log:** the Notion integration's secret can go in argus.yaml as `notion: token:` (an empty value means not set); `NOTION_TOKEN` in .env or the environment still wins.
 
 - **Send on the PC:** the logon task no longer exits at start; with no console the agent logs to agent.log in its data folder.
@@ -106,6 +110,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Argus Send (phone):** the Android app receives files into Download/Argus and sends from the share sheet ("Send to Calypso" / "Send to PC") over the LAN or Tailscale, with resume and a queue. App 1.3.
 
+- **Watchers:** a new `peek` workflow reads a shop link once (name, price, currency, stock) without watching it, for Life Hub's "paste a link".
+
 - **Send:** the agent polls Tailscale only when it is configured, and its tests are lighter.
 - **Send:** the session key now matches the phone app's byte format.
 
@@ -116,6 +122,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 - **Phone map, sideways, zooms into the plugins:** tapping the Plugins box now zooms in to the plugin view like the desktop, with Back to map and All plugins on top. Upright, it still opens the Plugins page.
 
 - **Phone map, sideways:** the Map tab turns the phone to landscape and shows the desktop map at phone size, with spaced boxes, the attention row on top and a drawer for a tapped box. Needs the rebuilt phone app for the landscape lock.
+
+- **Phone:** other apps can queue a phone message with `POST /phone/messages` (title, text, priority, a page to open, a dedupe key); the same key queues once, at most 30 an hour per app, and no buttons.
 
 ## 0.10.1 (2026-11-15)
 

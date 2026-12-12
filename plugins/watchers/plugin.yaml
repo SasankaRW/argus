@@ -10,7 +10,7 @@ triggers:
   - schedule: {workflow: check, cron: "17 */3 * * *"}   # every 3 hours
   - manual: {workflow: check, label: Check my watches now}
 
-workflows: [add, list, remove, check]
+workflows: [add, list, remove, check, peek]   # peek: read one shop link once (Life Hub's paste a link), watches nothing
 
 permissions:
   files: {read: [], write: [], delete: none}

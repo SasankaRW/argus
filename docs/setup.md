@@ -89,6 +89,19 @@ plugins:
    - Argus in the phone's **share menu**: share a photo, PDF or link to it, pick where it goes, Send.
 5. Test: `.\scripts\dev.ps1 notify` (a notification) and `.\scripts\dev.ps1 approval` (Approve / Reject on the phone).
 
+**Messages from other apps** (for example Life Hub reminders): `POST /phone/messages` with the same token queues a
+phone message. `title` (up to 120), `text` (up to 1000) and `dedupe_key` (1 to 120 characters) are required;
+`priority` (`min`, `low`, `default`, `high`, `urgent`), `click` (a path on Argus or an https address) and `source`
+(a short label such as `lifehub`) are optional. The same `dedupe_key` from the same `source` queues once, so a reminder
+job can run again safely; the answer says `{"queued": true}` the first time and `false` after. At most 30 an hour per
+`source` (then 429). There are no buttons or actions on purpose: a button can make the phone call a URL.
+
+```
+curl -X POST http://localhost:8600/phone/messages -H "Authorization: Bearer $ARGUS_WORKER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Warranty ends soon","text":"The fridge warranty ends on 3 Jan.","dedupe_key":"warranty:fridge:2027-01-03","source":"lifehub"}'
+```
+
 ## 8. Start it
 
 ```powershell
@@ -487,6 +500,17 @@ daily cap.
   shopping list", "what's on my wishlist?", "how's my money this month?" (read only, never sent to Claude). Put
   Tracker's and Life Hub's `API_KEY` in Argus's .env as `TRACKER_API_KEY` / `LIFEHUB_API_KEY`, and their
   addresses in each plugin's settings (default http://127.0.0.1:8080 and :8081; after the move to the laptop the `tracker` plugin uses http://127.0.0.1:8282 and the fixer, which runs on the PC, the laptop's Tailscale address https://<laptop>.<tailnet>.ts.net:8443; see deploy/README.md).
+  **Time check-in** (`lifehub`): "check in", "log my time" or "how much did I work today?" reads Life Hub's check-in
+  (the hours from Tracker, added up by Life Hub) and says its one sentence of facts, then asks "Anything missing?".
+  Answer "add 30 minutes to ACME", "that's all" or "skip today"; Ari sends your words to Life Hub (once, even if it
+  retries), which reads the amounts and adds them to Tracker, and says back its new total and, word for word, anything
+  it couldn't read. Numbers are always Life Hub's; Ari never works them out. If Life Hub or Tracker can't be reached
+  Ari says "Tracker is out of reach." Every evening from the check-in time (the lifehub plugin's `checkin_time`
+  setting, like 18:30; empty uses the time Life Hub shows; `nudge` off stops it) Ari asks once: aloud when you are at
+  the PC (her listener runs, input in the last 5 minutes, not in a call, not paused, inside speak hours), otherwise one
+  phone message "Time check-in: ... Reply in Life Hub or tell Ari." that opens Life Hub's Work page when the plugin's
+  `public_url` is set. Nothing is asked once the check-in is done or skipped, on a day with no time logged and nothing
+  moved, or while Life Hub or Tracker is out of reach.
 - **Ticket fixer** (`fixer`): label a Tracker ticket `ai-fix` (or tell Ari "fix ACME-12", "plan ACME-12 with
   opus and fix with sonnet"; Ari asks first, then queues it at once) and within two minutes Claude reads the
   project's code, read-only, in the folder you mapped. The plan is attached to the ticket as `KEY-fix-plan.md`
@@ -536,7 +560,8 @@ daily cap.
 - **Watchers** (`watchers`): "watch this page", "tell me when the RTX 5080 on <page> is under 280,000", "what am I
   watching?", "stop watching the RTX". Checked every 3 hours (or **Check my watches now**); the phone hears when a
   page changes or a price drops or goes under yours, with the page as the link. Name a product ("part") to watch
-  only that bit of the page. Public websites only (never the PC, the LAN or the tailnet); it only reads pages.
+  only that bit of the page. Public websites only (never the PC, the LAN or the tailnet); it only reads pages. Life Hub's "paste a link" asks the `peek` workflow (not an Ari tool) to read one shop link
+  once (name, price, currency, in stock, shop); it watches and saves nothing.
 
 They run in your logged-in Windows session (the worker `dev.ps1 up` starts has it; after the move to the laptop,
 `pc-worker.ps1 install` adds an "Argus desktop" task at logon). Like every plugin they start in dry-run: add them

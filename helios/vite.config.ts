@@ -12,6 +12,7 @@ function preloadFonts(): Plugin {
       handler(_html, ctx) {
         return Object.keys(ctx.bundle ?? {})
           .filter((f) => /\/(RobotoFlex-wdth|symbols-rounded)-[^/]+\.woff2$/.test(f))
+          .sort() // the bundle lists files in the order they finished: without this, two builds of the same code differ
           .map((f) => ({ tag: "link", injectTo: "head" as const, attrs: { rel: "preload", as: "font", type: "font/woff2", crossorigin: "", href: "/helios/" + f } }));
       },
     },

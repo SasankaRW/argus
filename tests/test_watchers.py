@@ -301,3 +301,90 @@ def test_two_pages_of_one_shop_get_their_own_watches():
         "Wishlist: Chair · delmege.lk 3"
     long = "x" * 60
     assert len(wt.free_name({long: {"url": a}}, long, b)) == 60
+
+
+class PeekCtx:
+    """Just enough of a plugin's context for peek: input, steps, and a store/notify/tool that must stay untouched."""
+    dry_run = False
+
+    def __init__(self, url):
+        self.input, self.calls = {"url": url}, []
+
+    def step(self, _name, fn, *a):
+        return fn(*a)
+
+    def __getattr__(self, name):  # store, notify, tool: peek must not touch any of them
+        self.calls.append(name)
+        raise AssertionError(f"peek used ctx.{name}")
+
+
+def _peek(monkeypatch, url, markup):
+    monkeypatch.setattr(wt, "fetch", lambda ctx, u: markup)
+    ctx = PeekCtx(url)
+    return wt.peek(ctx) if not hasattr(wt.peek, "__wrapped__") else wt.peek.__wrapped__(ctx), ctx
+
+
+def test_peek_reads_the_title_from_og_title_then_title(monkeypatch):
+    og = ('<html><head><title>Shop | home</title><meta property="og:title" content="RTX &amp; 5080  card">'
+          '</head><body>x</body></html>')
+    assert _peek(monkeypatch, "https://www.shop.lk/rtx", og)[0]["title"] == "RTX & 5080 card"
+    assert _peek(monkeypatch, "https://shop.lk/rtx", shop("289,000"))[0]["title"] == "Shop"
+    flipped = '<meta content="Dune" property="og:title"><title>x</title>'
+    assert wt.page_title(flipped) == "Dune"
+    assert wt.page_title("<title>" + "a" * 300 + "</title>") == "a" * 200
+    assert wt.page_title("<html></html>") is None
+
+
+def test_peek_reads_price_currency_and_stock_like_a_watch(monkeypatch):
+    got, ctx = _peek(monkeypatch, "https://www.shop.lk/rtx", shop("289,000"))
+    seen = wt.read(shop("289,000"), {"kind": "price", "part": ""})
+    assert got == {"title": "Shop", "price": seen["price"], "currency": seen["cur"], "in_stock": True,
+                   "shop": "shop.lk"}
+    assert got["price"] == 289000.0 and got["currency"] == "LKR"
+    out = shop("289,000").replace("In stock", "Sold out")
+    assert _peek(monkeypatch, "https://shop.lk/rtx", out)[0]["in_stock"] is False
+    nothing = _peek(monkeypatch, "shop.lk/about", "<html><body>Hello</body></html>")[0]
+    assert nothing == {"title": None, "price": None, "currency": None, "in_stock": None, "shop": "shop.lk"}
+    assert ctx.calls == []  # no watch saved, nobody told, Life Hub not called
+
+
+def test_peek_refuses_a_bad_address_and_fails_cleanly_when_the_page_is_down(monkeypatch):
+    for bad in ("", "not a link", "ftp://x.lk/a", "http://"):
+        with pytest.raises(wt.PermanentError, match="web address"):
+            _peek(monkeypatch, bad, "")
+
+    def down(ctx, url):
+        raise wt.PermanentError("the page answered HTTP 503")
+
+    monkeypatch.setattr(wt, "fetch", down)
+    with pytest.raises(wt.PermanentError, match="503"):
+        wt.peek(PeekCtx("https://shop.lk/x"))
+
+
+def test_peek_through_the_jobs_api_saves_no_watch(tmp_path, monkeypatch):
+    monkeypatch.setattr(wplugins, "public_host", lambda host: True)
+    monkeypatch.setattr(wplugins, "public_address", lambda ip: True)
+    page = Page()
+    (tmp_path / "argus.yaml").write_text(
+        "logging:\n  file: null\njobs:\n  watchdog_interval_seconds: 0.1\n"
+        f"plugins:\n  dirs: ['{(ROOT / 'plugins').as_posix()}']\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    argus = Argus(load_config(tmp_path / "argus.yaml"))
+    with Server(argus.open()) as srv:
+        cl = client(srv.url)
+        w = Worker(cl, "laptop", capabilities=["cpu"], watch_folders=False)
+        w.register()
+
+        def call(workflow, **inp):
+            job = cl.post("/jobs", {"plugin": "watchers", "workflow": workflow, "priority": 90, "input": inp})
+            w.run_once(wait=1)
+            return wait_for(lambda: (x := cl.get(f"/jobs/{job['id']}"))["state"] in ("succeeded", "dead") and x)
+
+        j = call("peek", url=page.url)
+        assert j["state"] == "succeeded", j
+        assert j["result"]["title"] == "Shop" and j["result"]["price"] == 289000.0
+        assert j["result"]["currency"] == "LKR" and j["result"]["in_stock"] is True
+        assert call("list")["result"]["watches"] == []  # nothing saved
+        assert argus.store.read_sync(lambda c: c.execute("SELECT count(*) FROM outbox").fetchone()[0]) == 0
+        bad = call("peek", url="ftp://x.lk/a")
+        assert bad["state"] == "dead" and "web address" in bad["error"]
