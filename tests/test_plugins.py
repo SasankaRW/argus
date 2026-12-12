@@ -182,6 +182,31 @@ def test_secrets_only_declared(tmp_path, monkeypatch):
         s["B"]
 
 
+def test_the_notion_token_can_be_written_in_argus_yaml(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("NOTION_TOKEN", raising=False)
+    (tmp_path / "argus.yaml").write_text("notion:\n  token: \"\"   # paste here\n", encoding="utf-8")
+    assert Secrets("worklog", ["NOTION_TOKEN"]).get("NOTION_TOKEN") is None  # empty: not set
+    (tmp_path / "argus.yaml").write_text("notion:\n  token: ntn_from_yaml\n", encoding="utf-8")
+    assert Secrets("worklog", ["NOTION_TOKEN"])["NOTION_TOKEN"] == "ntn_from_yaml"
+    (tmp_path / ".env").write_text("NOTION_TOKEN=\n")  # an empty .env line doesn't hide it
+    assert Secrets("worklog", ["NOTION_TOKEN"])["NOTION_TOKEN"] == "ntn_from_yaml"
+    (tmp_path / ".env").write_text("NOTION_TOKEN=ntn_from_env\n")  # .env wins, then the environment
+    assert Secrets("worklog", ["NOTION_TOKEN"])["NOTION_TOKEN"] == "ntn_from_env"
+    monkeypatch.setenv("NOTION_TOKEN", "ntn_from_environment")
+    assert Secrets("worklog", ["NOTION_TOKEN"])["NOTION_TOKEN"] == "ntn_from_environment"
+    with pytest.raises(PermissionDenied):
+        Secrets("other", [])["NOTION_TOKEN"]  # still only for plugins that declare it
+    (tmp_path / "argus.yaml").write_text("notion: [broken", encoding="utf-8")
+    monkeypatch.delenv("NOTION_TOKEN")
+    assert Secrets("worklog", ["NOTION_TOKEN"])["NOTION_TOKEN"] == "ntn_from_env"
+
+
+def test_argus_yaml_accepts_the_notion_token(tmp_path):
+    (tmp_path / "argus.yaml").write_text("logging:\n  file: null\nnotion:\n  token: \"\"\n", encoding="utf-8")
+    assert load_config(tmp_path / "argus.yaml").notion.token == ""
+
+
 # ------------------------------------------------------------------ power (simulated)
 
 

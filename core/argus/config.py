@@ -319,6 +319,12 @@ class PluginsConfig(_Strict):
         return self
 
 
+class NotionConfig(_Strict):
+    # The Notion internal integration's secret, for the work log in the diary (plugins/worklog). Paste it here or put
+    # NOTION_TOKEN in .env or the environment (those win). Empty: not set. Read on the machine running the plugin.
+    token: str | None = None
+
+
 class ShareConfig(_Strict):
     max_mb: float = Field(50, gt=0, le=2000)  # per share, all files together
     keep_days: float = Field(7, gt=0, le=365)  # shared files are deleted after this
@@ -543,6 +549,7 @@ class Config(_Strict):
     power: PowerConfig = Field(default_factory=PowerConfig)
     plugins: PluginsConfig = Field(default_factory=PluginsConfig)
     share: ShareConfig = Field(default_factory=ShareConfig)
+    notion: NotionConfig = Field(default_factory=NotionConfig)
     send: SendConfig = Field(default_factory=SendConfig)
     ari: AriConfig = Field(default_factory=AriConfig)
     eyes: EyesConfig = Field(default_factory=EyesConfig)

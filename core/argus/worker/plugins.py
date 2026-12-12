@@ -453,11 +453,33 @@ class Http:
         return json.loads(body)
 
 
+# Secrets that may also be written in argus.yaml (name -> section, key); the environment and .env win.
+YAML_SECRETS = {"NOTION_TOKEN": ("notion", "token")}
+
+
+def yaml_secrets(path: Path) -> dict[str, str]:
+    """The YAML_SECRETS set in argus.yaml (read as plain YAML: a broken file only means none)."""
+    import yaml
+
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8-sig")) or {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return {}
+    out: dict[str, str] = {}
+    for name, (section, key) in YAML_SECRETS.items():
+        sec = raw.get(section) if isinstance(raw, dict) else None
+        v = sec.get(key) if isinstance(sec, dict) else None
+        if isinstance(v, str) and v.strip():
+            out[name] = v.strip()
+    return out
+
+
 class Secrets:
-    def __init__(self, plugin: str, names: list[str]):
+    def __init__(self, plugin: str, names: list[str], yaml_path: Path = Path("argus.yaml")):
         self.plugin = plugin
         self.names = set(names)
-        self._env = parse_env_file(Path(".env"))
+        env = {k: v for k, v in parse_env_file(Path(".env")).items() if v}  # an empty line means "not set"
+        self._env = {**yaml_secrets(yaml_path), **env}
 
     def __getitem__(self, name: str) -> str:
         if name not in self.names:

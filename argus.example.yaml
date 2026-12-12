@@ -158,3 +158,6 @@ send:                      # Argus Send: files between my devices (off by defaul
   # clip:                  # clipboard and link sync with the phone
   #   enabled: true
   #   peer: phone
+
+notion:                    # the work log in the diary (plugins/worklog), read on the machine that runs it (the PC)
+  token: ""                # paste your Notion internal integration's secret here; NOTION_TOKEN in .env wins
