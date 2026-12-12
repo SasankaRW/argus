@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import defaultdict, deque
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -11,8 +12,10 @@ from ...devices.presence import describe_phone
 from ...events import insert_event
 from ...outbox import add_message, phone_message
 from ...tools import Tool
-from ..schemas import InboxAck, PhoneArrived
+from ..schemas import InboxAck, PhoneArrived, PhoneMessage
 from ._deps import Deps
+
+MESSAGES_PER_HOUR = 30  # per source: a reminder app has no business sending more
 
 
 def build_router(deps: Deps) -> APIRouter:
@@ -81,6 +84,34 @@ def build_router(deps: Deps) -> APIRouter:
         oid = await argus.store.write(fn)
         argus.outbox.poke()
         return {"queued": oid}
+
+    recent_by_source: dict[str, deque[float]] = defaultdict(deque)
+
+    @router.post("/phone/messages", dependencies=guarded)
+    async def post_phone_message(body: PhoneMessage) -> dict:
+        """Queue a phone message for another app (reminders, nudges). The same `dedupe_key` from the same `source`
+        queues once. At most 30 an hour per source (429 beyond). No buttons: callers cannot make the phone call a
+        URL."""
+        now = time.time()
+        window = recent_by_source[body.source]
+        while window and window[0] <= now - 3600:
+            window.popleft()
+        if len(window) >= MESSAGES_PER_HOUR:
+            raise HTTPException(status_code=429, detail=f"too many phone messages from {body.source} (30 an hour)")
+        window.append(now)
+
+        def fn(conn):
+            oid = add_message(conn, now, "phone", phone_message(body.title, body.text, priority=body.priority,
+                                                               click=body.click),
+                              dedupe_key=f"ext:{body.source}:{body.dedupe_key}")  # own namespace: no clash with Argus's
+            if oid is not None:
+                insert_event(conn, now, "phone.message", src=body.source, data={"title": body.title[:120]})
+            return oid is not None
+
+        queued = await argus.store.write(fn)
+        if queued:
+            argus.outbox.poke()
+        return {"queued": queued}
 
     @router.get("/phone/inbox", dependencies=guarded)
     async def phone_inbox(device: str = "", wait: float = Query(0, ge=0, le=30), limit: int = Query(20, ge=1, le=50),
