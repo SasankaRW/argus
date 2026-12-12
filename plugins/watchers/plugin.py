@@ -230,6 +230,23 @@ def read(markup: str, w: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+TITLE_LEN = 200
+_OG_TITLE = re.compile(r'<meta\b[^>]*?(?:property|name)=["\']og:title["\'][^>]*?content=["\']([^"\']*)["\']'
+                       r'|<meta\b[^>]*?content=["\']([^"\']*)["\'][^>]*?(?:property|name)=["\']og:title["\']', re.I)
+_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+
+
+def page_title(markup: str) -> str | None:
+    """The page's own name: og:title, else <title>; unescaped, spaces tidied, at most TITLE_LEN; None if neither."""
+    m = _OG_TITLE.search(markup)
+    raw = (m.group(1) or m.group(2)) if m else None
+    if not (raw or "").strip():
+        t = _TITLE.search(markup)
+        raw = t.group(1) if t else None
+    title = " ".join(html.unescape(raw or "").split())
+    return title[:TITLE_LEN] or None
+
+
 def alert_tags(w: dict[str, Any]) -> list[str]:
     """The phone message's tags: Life Hub's wishlist watches (named "Wishlist: …" by the advisor plugin) are marked, so
     Helios's map, Ari and Life Hub can tell a wishlist alert from any other."""
@@ -310,11 +327,7 @@ def free_name(all_: dict[str, dict[str, Any]], name: str, url: str) -> str:
 
 @workflow(PLUGIN, "add")
 def add(ctx: Context):
-    url = str(ctx.input.get("url") or "").strip()
-    if url and "://" not in url:
-        url = "https://" + url
-    if not re.fullmatch(r"https?://[^\s/$.?#][^\s]{2,500}", url):
-        raise PermanentError("that doesn't look like a web address")
+    url = web_address(ctx.input.get("url"))
     below = ctx.input.get("below")
     part = " ".join(str(ctx.input.get("part") or "").split())[:80]
     note = " ".join(str(ctx.input.get("note") or "").split())  # shared from the phone: "under 250,000" or words
@@ -368,6 +381,33 @@ def add(ctx: Context):
         return {"watching": w["name"], "say": say}
 
     return ctx.step("keep", keep)
+
+
+def web_address(raw: Any) -> str:
+    """An http(s) address from what a person typed ("shop.lk/x" gets https://); PermanentError when it isn't one."""
+    url = str(raw or "").strip()
+    if url and "://" not in url:
+        url = "https://" + url
+    if not re.fullmatch(r"https?://[^\s/$.?#][^\s]{2,500}", url):
+        raise PermanentError("that doesn't look like a web address")
+    return url
+
+
+@workflow(PLUGIN, "peek")
+def peek(ctx: Context):
+    """Read one shop link once, for Life Hub's "paste a link": its name, price, currency and stock. Watches
+    nothing, saves nothing, tells no one (the same reader a watch uses, so there is one scraper)."""
+    url = web_address(ctx.input.get("url"))
+
+    def look():
+        markup = fetch(ctx, url)
+        now = read(markup, {"kind": "price", "part": ""})
+        stock = now.get("stock")
+        return {"title": page_title(markup), "price": now.get("price"), "currency": now.get("cur") or None,
+                "in_stock": None if stock is None else stock == "in",
+                "shop": (urllib.parse.urlparse(url).hostname or "").removeprefix("www.") or None}
+
+    return ctx.step("look", look)
 
 
 @workflow(PLUGIN, "list")
