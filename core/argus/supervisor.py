@@ -332,6 +332,20 @@ def heat_guard(url: str, token: str | None, cfg: Any) -> Any:
                         kept=lambda: bool((api_call(url, token, "/power/heat") or {}).get("keep")))
 
 
+def laptop_waker(url: str, cfg: Any) -> Any:
+    """The PC's boot-time wake for the laptop (power.wake_laptop_at_boot): only when Argus is somewhere else (this
+    supervisor has no argusd of its own) and argus.yaml names the laptop's cards; nothing without a config."""
+    from .devices import wake_laptop as wl
+
+    pw = getattr(cfg, "power", None)
+    macs = list(getattr(pw, "laptop_macs", None) or [])
+    if not pw or not macs or not getattr(pw, "wake_laptop_at_boot", False):
+        return None
+    log.info("will wake the laptop if Argus doesn't answer", extra={"macs": macs})
+    return wl.LaptopWaker(lambda: api_call(url, None, "/version") is not None,
+                          lambda: wl.wake_laptop(macs, pw.laptop_ip, pw.wol_port, pw.wol_broadcast))
+
+
 DESK_INPUT = ROOT / "logs" / "desk-input.json"  # the desk supervisor's "idle for N s", for the heat guard
 
 
@@ -450,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
     desk_at = 0.0
     keeper = None
     guard = None
+    waker = None
     if not args.desk_only and not args.no_worker and not args.child:  # the PC with the GPU worker: Ollama must be up
         cfg = None
         try:
@@ -461,6 +476,8 @@ def main(argv: list[str] | None = None) -> int:
         except (*_CONFIG_ERRORS, AttributeError) as e:  # no config here: nothing to keep
             log.info("not watching Ollama", extra={"error": str(e)[:120]})
         guard = heat_guard(args.url, token, cfg)
+        if args.no_argusd and cfg is not None:  # Argus is on the laptop: wake it if it's off
+            waker = laptop_waker(args.url, cfg)
     try:
         while True:
             for c in children:
@@ -483,6 +500,12 @@ def main(argv: list[str] | None = None) -> int:
                     guard.tick()
                 except Exception as e:  # noqa: BLE001  # boundary: a sensor hiccup must never stop supervising
                     log.warning("heat guard check failed", extra={"error": str(e)[:200]}, exc_info=True)
+            if waker is not None:
+                try:
+                    waker.tick()
+                except Exception as e:  # noqa: BLE001  # boundary: never stop supervising for this
+                    log.warning("laptop wake check failed", extra={"error": str(e)[:200]}, exc_info=True)
+                    waker = None
             if time.monotonic() - last_look >= args.interval:
                 last_look = time.monotonic()
                 if keeper is not None:

@@ -43,6 +43,33 @@ WAKE_COPIES = 3  # magic packets are UDP: send each a few times
 NOT_LAN = ("lo", "tailscale", "docker", "br-", "veth", "virbr", "wg", "zt", "tun", "tap")
 
 
+def magic_packet(mac: str) -> bytes:
+    """The Wake-on-LAN magic packet for a MAC address (aa:bb:.., aa-bb-.. or plain hex): 6 x 0xFF, the MAC 16 times."""
+    h = mac.replace(":", "").replace("-", "")
+    if len(h) != 12:
+        raise ValueError(f"{mac!r} is not a MAC address like 04:7C:16:AB:CD:EF")
+    return b"\xff" * 6 + bytes.fromhex(h) * 16
+
+
+def send_packets(packet: bytes, targets: list[tuple[str | None, str]], port: int) -> tuple[list[str], list[str]]:
+    """Send `packet` WAKE_COPIES times to each (own address to leave by or None, destination). Returns (where it
+    was sent, what failed): UDP can't say it arrived, so "sent" only means the system took it."""
+    sent: list[str] = []
+    errors: list[str] = []
+    for local, addr in targets:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                if local:
+                    s.bind((local, 0))  # leave by that card, not whichever the routing table picks
+                for _ in range(WAKE_COPIES):
+                    s.sendto(packet, (addr, port))
+            sent.append(addr if local is None else f"{addr} (from {local})")
+        except OSError as e:
+            errors.append(f"{addr}: {e}")
+    return sent, errors
+
+
 def _lan_cards(ip_json: list[dict]):
     """(address, network, broadcast) for each home-network card in `ip -j -4 addr`. Tailscale, Docker, VPNs and
     loopback are skipped: they are not the home network."""
@@ -291,7 +318,7 @@ class PowerManager:
         mac = self.cfg.power.pc_mac
         if not mac:
             raise PowerError("set power.pc_mac in argus.yaml first (the PC's wired network card: ipconfig /all)")
-        packet = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+        packet = magic_packet(mac)
         port = self.cfg.power.wol_port
         targets: list[tuple[str | None, str]] = [(None, self.cfg.power.wol_broadcast)]
         if self.cfg.power.wol_broadcast == "255.255.255.255":  # the default: also each card's own network
@@ -299,19 +326,7 @@ class PowerManager:
         direct = self.cfg.power.pc_ip
         if direct:  # straight to the PC's card (needs it in the neighbour table while the PC is off)
             targets.append((None, direct))
-        sent: list[str] = []
-        errors: list[str] = []
-        for local, addr in targets:
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-                    if local:
-                        s.bind((local, 0))  # leave by that card, not whichever the routing table picks
-                    for _ in range(WAKE_COPIES):
-                        s.sendto(packet, (addr, port))
-                sent.append(addr if local is None else f"{addr} (from {local})")
-            except OSError as e:
-                errors.append(f"{addr}: {e}")
+        sent, errors = send_packets(packet, targets, port)
         if not sent:
             raise OSError("; ".join(errors) or "no network to send on")
         now = self.clock()

@@ -20,6 +20,7 @@
 #   .\scripts\dev.ps1 approve   approve the newest waiting approval ("approve no" rejects it)
 #   .\scripts\dev.ps1 mcp       let Claude Code use Argus (adds Argus as an MCP server to the claude CLI)
 #   .\scripts\dev.ps1 wol-check can Argus wake this PC? ("wol-check fix" turns on what's off, as administrator)
+#   .\scripts\dev.ps1 wake-calypso  wake the laptop from this PC (Wake-on-LAN; needs no Argus)
 #
 # Version control (see CONTRIBUTING.md):
 #   .\scripts\dev.ps1 github            one-time: log in to GitHub, create the private repo, push everything
@@ -317,6 +318,7 @@ switch ($Command) {
     "events" { Need-Venv; & $Py -m argus.tail }
     "trace" { Need-Venv; & $Py -m argus.trace $Arg }
     "wol-check" { & (Join-Path $PSScriptRoot "wol-check.ps1") -Fix:($Arg -eq "fix") }
+    "wake-calypso" { & (Join-Path $PSScriptRoot "wake-calypso.ps1") -NoPause }
     "models" {
         Need-Venv
         if ($Arg -eq "claude") { & $Py -m argus.models.doctor --claude } else { & $Py -m argus.models.doctor }
