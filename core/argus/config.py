@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 
 class ConfigError(Exception):
@@ -254,6 +254,11 @@ class PowerConfig(_Strict):
     pc_needs: list[str] = Field(default_factory=lambda: ["gpu", "desktop"])  # job needs only the PC can serve
     # Buttons in Helios (Power page, phone). Wake-on-LAN is sent by argusd, so it works once argusd runs on the
     # laptop; sleep / shut down / restart run on the PC's worker.
+    # Waking the laptop (Calypso) from the PC, for when Argus doesn't answer at PC startup (the reverse of the Wake
+    # button; sent by the PC's supervisor, so it needs no Argus). Both of the laptop's cards, wired and Wi-Fi.
+    laptop_macs: list[str] = Field(default_factory=list)  # e.g. ["34:73:5A:C1:29:3B"]; empty: off
+    laptop_ip: str | None = None  # the laptop's address, for a packet straight to it (optional)
+    wake_laptop_at_boot: bool = True  # PC supervisor: no Argus within ~2 minutes of starting -> wake the laptop once
     pc_mac: str | None = None  # the PC's wired network card, e.g. 04:7C:16:AB:CD:EF (ipconfig /all)
     wol_broadcast: str = "255.255.255.255"
     # The PC's own address on the home network (e.g. 192.168.8.192; keep it fixed in the router). The wake packet
@@ -299,9 +304,22 @@ class PowerConfig(_Strict):
                 raise ValueError(f"home_networks entry {n!r} is not a network like 192.168.8.0/24") from None
         return out
 
-    @field_validator("pc_ip")
+    @field_validator("laptop_macs")
     @classmethod
-    def _ip(cls, v: str | None) -> str | None:
+    def _macs(cls, v: list[str]) -> list[str]:
+        out: list[str] = []
+        for m in v:
+            h = re.sub(r"[^0-9A-Fa-f]", "", m)
+            if len(h) != 12:
+                raise ValueError(f"laptop_macs: {m!r} is not a MAC address like 34:73:5A:C1:29:3B")
+            mac = ":".join(h[i:i + 2] for i in range(0, 12, 2)).upper()
+            if mac not in out:
+                out.append(mac)
+        return out
+
+    @field_validator("pc_ip", "laptop_ip")
+    @classmethod
+    def _ip(cls, v: str | None, info: ValidationInfo) -> str | None:
         if v is None or not str(v).strip():
             return None
         import ipaddress
@@ -309,7 +327,7 @@ class PowerConfig(_Strict):
         try:
             return str(ipaddress.IPv4Address(str(v).strip()))
         except ValueError:
-            raise ValueError(f"pc_ip {v!r} is not an address like 192.168.8.192") from None
+            raise ValueError(f"{info.field_name} {v!r} is not an address like 192.168.8.192") from None
 
 
 class PluginsConfig(_Strict):

@@ -613,6 +613,29 @@ the laptop while the PC is off (a permanent neighbour entry, set again whenever 
 wake check (`GET /power`, and the "wake-on-lan sent" log line) says `direct: kept` when that's in place. A cable
 from the laptop to the router works too.
 
+**Waking Calypso from the PC.** The reverse of the Wake button, for when the laptop was shut down and Argus (so Helios
+and Ari) is off with it. It needs no Argus: the PC's boot-time supervisor (the one started with `--no-argusd`, Argus
+being on the laptop) checks that Argus answers at `ARGUS_URL` within about 2 minutes of starting. If not, it sends the
+wake once (logged in `logs/supervisor.log`) and looks again 3 minutes later. By hand: `.\scripts\dev.ps1 wake-calypso`
+(or double-click `scripts\wake-calypso.ps1`, or `python -m argus.devices.wake_laptop --mac 34:73:5A:C1:29:3B`).
+In the PC's `argus.yaml`:
+
+```yaml
+power:
+  laptop_macs: ["34:73:5A:C1:29:3B", "70:9C:D1:F4:0A:42"]   # wired card, Wi-Fi card (empty: off)
+  laptop_ip: 192.168.8.50          # optional: also send straight to it
+  wake_laptop_at_boot: true        # the default; false: only the manual command
+```
+
+It only works once three things are in place on the laptop side (the packet can't do anything without them):
+1. **A cable.** The laptop's network cable is plugged into the router. Over Wi-Fi the laptop can't be woken from
+   power-off (Wi-Fi wake only works from sleep, and Calypso never sleeps).
+2. **The setup script, once, as root:** `sudo bash /opt/argus/deploy/linux/laptop-wol-setup.sh` turns on Wake-on-LAN on
+   the wired card for good (a systemd `.link` file, the NetworkManager setting and the device's wakeup flag; no ethtool
+   needed). `... laptop-wol-setup.sh --check` only shows the current state; `... off` undoes it.
+3. **The Dell BIOS** (F2 at start): Power Management > Wake on LAN/WLAN > **LAN only** (or LAN or WLAN), and Deep Sleep
+   Control off.
+
 **The heat guard (a safety net for the dust cover).** For 45 minutes after the PC boots or wakes from sleep, its
 supervisor watches the CPU and GPU temperatures. If they climb while the PC is idle (low load, nobody at the keyboard),
 the phone gets an urgent message and the PC shuts down 2 minutes later (then Windows' own 60 s notice; `shutdown /a`

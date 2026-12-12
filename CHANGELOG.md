@@ -76,6 +76,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Ari's memory:** Ari no longer keeps its own words as facts about you ("I can help you with..."), and a fuller wording of a fact replaces the older one instead of adding a near copy. Helios's memory list marks old ones that look wrong (`doubt`); nothing is deleted on its own.
 
+- **Power:** the PC can wake the laptop (Calypso) when Argus doesn't answer: its boot-time supervisor sends Wake-on-LAN once after about 2 minutes and checks again 3 minutes later; also `dev.ps1 wake-calypso`. Needs the cable, `deploy/linux/laptop-wol-setup.sh` and the Dell BIOS setting; `power.laptop_macs`, `laptop_ip`, `wake_laptop_at_boot`.
+
 - **Ari ignores the TV:** a follow-up heard without "Hey Ari" is checked first (what Ari just said, what was heard, how sure the recogniser was). A video, a broadcast, a call or someone else in the room gets no answer and leaves no trace in the chat; talking to Ari is answered as before. `ari_eval --for-me` scores it.
 
 - **Ari's ears, explained:** the listener's once-a-minute "microphone level" line now counts where sound went (frames, too old, speech, Ari's echo, the PC's own sound, turns started and ended, the playback guard's coupling), so a time Ari can't hear you shows which stage dropped it.
