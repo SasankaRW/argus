@@ -5,9 +5,9 @@ Diary = New). Every hour this looks for those, adds each to its day in the diary
 writes the day again from everything said that day, your own words kept) and marks it Synced in Notion. Code notes
 (Kind = Code note) and entries marked Skip stay in Notion.
 
-Notion is reached with an internal integration (NOTION_TOKEN in Argus's .env) that the Work log database is shared
-with; nothing else in Notion can be read. An entry already added is remembered, so a failed "mark Synced" never
-adds it to the diary twice.
+Notion is reached with an internal integration (NOTION_TOKEN in Argus's .env, or notion.token in argus.yaml) that
+the Work log database is shared with; nothing else in Notion can be read. An entry already added is remembered, so a
+failed "mark Synced" never adds it to the diary twice.
 """
 
 from __future__ import annotations
@@ -35,7 +35,8 @@ def database_id(value: str) -> str:
 def notion(ctx: Context, method: str, path: str, body: Any = None) -> Any:
     token = ctx.secrets.get("NOTION_TOKEN")
     if not token:
-        raise PermanentError("put your Notion integration's secret in Argus's .env as NOTION_TOKEN")
+        raise PermanentError("put your Notion integration's secret in argus.yaml (notion: token:) "
+                             "or in Argus's .env as NOTION_TOKEN")
     try:
         status, raw = ctx.http.request(method, API + path, json_body=body, headers={
             "Authorization": f"Bearer {token}", "Notion-Version": VERSION, "Accept": "application/json"})

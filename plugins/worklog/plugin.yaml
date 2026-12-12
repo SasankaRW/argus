@@ -16,7 +16,7 @@ permissions:
   files: {read: [], write: [], delete: none}
   models: []
   network: [api.notion.com]
-  secrets: [NOTION_TOKEN]    # a Notion internal integration's secret, in Argus's .env; share the Work log with it
+  secrets: [NOTION_TOKEN]    # a Notion internal integration's secret: notion.token in argus.yaml, or NOTION_TOKEN in .env; share the Work log with it
 
 config:
   database: {type: text, default: "", label: "The Work log database in Notion: its link or id (share it with your Argus integration first)"}
