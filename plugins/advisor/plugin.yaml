@@ -16,11 +16,11 @@ triggers:
   - manual: {workflow: weekly, label: Send this week's money review now}
   - manual: {workflow: rates, label: Look up interest rates now}
 
-workflows: [advise, alternatives, monthly, prices, rates, weekly]
+workflows: [advise, alternatives, monthly, prices, rates, read_receipt, weekly]
 
 permissions:
   files: {read: [], write: [], delete: none}
-  models: [T1, T2]              # advice, picking alternatives, reading rates (local)
+  models: [T1, T2, V1]          # advice, picking alternatives, reading rates (local); V1 reads receipt pictures
   claude_calls_per_day: 15      # only when Life Hub asks for Claude (monthly review, big purchases, or you chose it)
   network: ["config:lifehub_url"]
   secrets: [LIFEHUB_API_KEY]

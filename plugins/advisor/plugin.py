@@ -12,12 +12,17 @@ Life Hub works out every number itself (from Cashly) and asks Argus only for wor
   price drops); each price it sees goes to Life Hub as the item's price history, for the wishlist verdicts.
 - `weekly`: Sunday evening, files "Other" spending by the rules you taught Life Hub (when auto-file is on) and sends
   the week's money review to your phone: what you spent against a usual week and the one thing to focus on.
+- `read_receipt`: Life Hub's Receipts card sends a receipt picture (or pasted text); the local vision model (V1,
+  never Claude: receipts can carry card digits) copies the receipt out line by line and lists what was bought.
+  Words and copied lines only: Life Hub works out every amount itself, so numbers the model adds are dropped.
 - `rates`: once a week, today's fixed deposit, treasury bill and inflation rates from the web search (every number
   must be in the search results) for Life Hub's idle-money check. Numbers you typed in Life Hub win for 30 days.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import time
@@ -402,6 +407,107 @@ def rates(ctx: Context):
     out = ctx.step("save", lambda: {"dry_run": True} if ctx.dry_run else call(
         ctx, "PUT", "/api/advisor/rates", {**got, "source": "argus"}))
     return {"found": True, "rates": got, "lifehub": out}
+
+
+# ------------------------------------------------------------------ receipts
+
+MAX_RECEIPT_BYTES = 4 * 1024 * 1024  # the decoded picture (Life Hub sends about 300 KB)
+MAX_RECEIPT_TEXT = 20000
+MAX_RECEIPT_LINES = 80
+
+
+class Receipt(BaseModel):
+    """Loose on purpose: whatever else the model adds (amounts, totals, dates) is never read."""
+    store: Any = ""
+    text: Any = ""
+    lines: Any = Field(default_factory=list)
+
+
+READ_RECEIPT = """You copy a shop receipt for someone's money app. Do not add up, fix or work out anything.
+Answer in JSON only: {"store": "shop name", "text": "...", "lines": [{"description": "...", "raw": "..."}]}
+- text: the whole receipt copied line by line, one line per \\n, exactly as printed. Copy every digit, price,
+  quantity and date character for character. Never do arithmetic, never correct a number, never skip a line.
+- store: the shop's name in words, "" if you can't see it.
+- lines: only the things that were bought (not totals, tax, change, card or payment lines). description: the item in
+  a few plain words. raw: that item's line copied exactly from text.
+No other fields. No amounts or totals outside text and raw."""
+
+READ_RECEIPT_TEXT = READ_RECEIPT.replace("copy a shop receipt", "read a shop receipt that was pasted as text").replace(
+    "- text: the whole receipt copied line by line, one line per \\n, exactly as printed.",
+    "- text: leave it empty (the pasted text is used as it is).")
+
+
+def squash(s: str) -> str:
+    return " ".join(s.lower().split())
+
+
+def clean_receipt(answer: Receipt, given_text: str = "") -> dict:
+    """Only words and copied lines survive: strings, clipped, items whose raw line is really in the text."""
+    def words(v: Any, n: int) -> str:
+        return " ".join(v.split())[:n] if isinstance(v, str) else ""
+
+    seen = answer.text.replace("\r", "").strip()[:MAX_RECEIPT_TEXT] if isinstance(answer.text, str) else ""
+    text = given_text or seen
+    hay = squash(text)
+    lines: list[dict] = []
+    for item in (answer.lines if isinstance(answer.lines, list) else []):
+        if not isinstance(item, dict):
+            continue
+        raw, desc = words(item.get("raw"), 200), words(item.get("description"), 80)
+        if raw and desc and squash(raw) in hay:
+            lines.append({"description": desc, "raw": raw})
+        if len(lines) >= MAX_RECEIPT_LINES:
+            break
+    return {"store": words(answer.store, 80), "text": text, "lines": lines}
+
+
+def receipt_check(given_text: str = ""):
+    def check(a: Receipt, _inp: Any) -> str | None:
+        if not given_text and not (isinstance(a.text, str) and len(a.text.strip()) >= 5):
+            return "text is empty: copy the receipt line by line"
+        if not clean_receipt(a, given_text)["lines"]:
+            return "no purchased item line was found: each raw must be copied exactly from text"
+        return None
+
+    return check
+
+
+@workflow(PLUGIN, "read_receipt")
+def read_receipt(ctx: Context):
+    inp = ctx.input
+    pasted = str(inp.get("text") or "").replace("\r", "").strip()[:MAX_RECEIPT_TEXT]
+    b64 = str(inp.get("image_b64") or "")
+    pic = b""
+    if not pasted:
+        if not b64:
+            raise PermanentError("there is no receipt picture or text to read")
+        if len(b64) > MAX_RECEIPT_BYTES * 4 // 3 + 16:
+            raise PermanentError("the receipt picture is too big (4 MB at most); send a smaller one")
+        try:
+            pic = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise PermanentError("the receipt picture could not be decoded") from None
+        if not pic or len(pic) > MAX_RECEIPT_BYTES:
+            raise PermanentError("the receipt picture is empty or too big (4 MB at most)")
+    ctx.log.info("reading a receipt", extra={"picture_bytes": len(pic), "text_chars": len(pasted)})  # sizes only
+    check = receipt_check(pasted)
+
+    def go():
+        # local models only (claude_last=False): receipts can carry card digits
+        if pasted:
+            a = ctx.llm(READ_RECEIPT_TEXT, {"receipt_text": pasted}, schema=Receipt, check=check, tiers=["T1"],
+                        claude_last=False)
+        else:
+            a = ctx.llm(READ_RECEIPT, {"task": "copy this receipt"}, schema=Receipt, check=check, tiers=["V1"],
+                        images=[pic], claude_last=False)
+        return {**clean_receipt(a, pasted), "tier": getattr(getattr(ctx, "last_answer", None), "tier", None)}
+
+    try:
+        return ctx.step("read", go)
+    except EscalationExhausted:
+        raise PermanentError("the local model couldn't read this receipt; Life Hub will keep it to try again") from None
+    finally:
+        pic = b""  # the picture is never kept
 
 
 # ------------------------------------------------------------------ weekly review
