@@ -3,11 +3,12 @@
 
 pub mod firewall;
 pub mod interfaces;
+pub mod lan;
 pub mod sockets;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::report::{Firewall, Report, VERSION};
+use crate::report::{Device, Firewall, Report, VERSION};
 
 /// Put a sensor's result in the report, or its error in `errors`.
 fn take<T: Default>(errors: &mut Vec<String>, got: Result<T, String>) -> T {
@@ -22,11 +23,13 @@ pub fn assemble(
     interfaces: Result<Vec<crate::report::Interface>, String>,
     sockets: Result<(Vec<crate::report::Listener>, Vec<crate::report::Connection>), String>,
     firewall: Result<Firewall, String>,
+    devices: Result<Vec<Device>, String>,
 ) -> Report {
     let mut errors = Vec::new();
     let interfaces = take(&mut errors, interfaces);
     let (listening, connections) = take(&mut errors, sockets);
     let firewall = take(&mut errors, firewall);
+    let devices = take(&mut errors, devices);
     Report {
         v: VERSION.into(),
         machine,
@@ -37,6 +40,7 @@ pub fn assemble(
         listening,
         connections,
         firewall,
+        devices,
         errors,
     }
 }
@@ -50,7 +54,7 @@ pub fn machine_name() -> String {
 }
 
 pub fn report() -> Report {
-    assemble(machine_name(), interfaces::collect(), sockets::collect(), firewall::collect())
+    assemble(machine_name(), interfaces::collect(), sockets::collect(), firewall::collect(), lan::collect())
 }
 
 #[cfg(test)]
@@ -64,6 +68,7 @@ mod tests {
             Ok(vec![]),
             Ok((vec![], vec![])),
             Err("firewall: netsh: access denied".into()),
+            Ok(vec![]),
         );
         assert_eq!(r.errors, vec!["firewall: netsh: access denied".to_string()]);
         assert_eq!(r.firewall, Firewall::default());

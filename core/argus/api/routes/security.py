@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from ...config import PRIORITY_BATCH
-from ...security import audit, findings, risk, selfcheck, store
+from ...security import audit, findings, flaws, risk, selfcheck, store, watch
 from ...tools import Tool
 from ...worker.runner import network_hosts
 from ._deps import Deps
@@ -50,8 +50,12 @@ def build_router(deps: Deps) -> APIRouter:
         def keep(c) -> None:
             now = time.time()
             store.save(c, worker, report, now)
+            watch.observe(c, worker, report, now)  # baselines and connection starts
+            kev = flaws.load_kev(flaws.kev_path(argus.cfg.db_path.parent))
+            extra = (watch.report_findings(c, worker, report, now)
+                     + flaws.findings({worker: report}, flaws.load_cache(c), kev, now))
             findings.sync_report(c, worker, report, now, link=argus.cfg.approvals.public_url or "",
-                                 enqueue=lambda f: explain_later(c, now, f))
+                                 enqueue=lambda f: explain_later(c, now, f), extra=extra, kev=kev)
 
         await argus.store.write(keep)
         return {"ok": True}

@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Security:** Argus Sentry now lists devices on your home network and the common ports they answer on, checks CISA's exploited-flaw list (and OSV.dev for program versions) once a day when switched on, and flags new destinations, new ports, new devices and steady phone-home traffic.
+
 - **Ari:** "start the clock on ACME-7" starts Tracker's timer on that issue.
 
 - **Security:** findings now have a state (open, gone, dismissed), a plain explanation and a suggested fix written by the local model, and a new high or critical finding sends one phone message. You can dismiss a finding, and ask Ari whether your network is safe.

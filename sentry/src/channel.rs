@@ -1,7 +1,7 @@
 //! The local channel: a named pipe on Windows (\\.\pipe\argus-sentry), a Unix socket on Linux
 //! (/run/argus-sentry/sentry.sock, group argus, 0660). No network port, ever. One request per line, one answer
-//! line: {"op":"report"} gets the report; anything else gets {"error": "..."}. There are no write operations in
-//! this version.
+//! line: {"op":"report"} gets the report; anything else gets {"error": "..."}. "scan" asks the lan sensor for an
+//! early port check. There are no write operations in this version.
 
 use std::io::{BufRead, BufReader, Write};
 
@@ -24,8 +24,11 @@ pub fn answer(line: &str) -> String {
     match req.get("op").and_then(|o| o.as_str()) {
         Some("report") => serde_json::to_string(&crate::sensors::report())
             .unwrap_or_else(|e| format!(r#"{{"error":"{e}"}}"#)),
+        // Starts a port check of the home network now (the lan sensor, when it is on). It changes nothing on the
+        // machine; the answer only says whether one was queued.
+        Some("scan") => format!(r#"{{"queued":{}}}"#, crate::sensors::lan::request_scan()),
         Some("ping") => format!(r#"{{"ok":true,"sentry":"{}"}}"#, env!("CARGO_PKG_VERSION")),
-        _ => r#"{"error":"unknown op (report, ping)"}"#.into(),
+        _ => r#"{"error":"unknown op (report, scan, ping)"}"#.into(),
     }
 }
 
@@ -88,6 +91,7 @@ mod tests {
     fn answers_ping_and_refuses_the_rest() {
         assert!(answer(r#"{"op":"ping"}"#).contains("\"ok\":true"));
         assert!(answer(r#"{"op":"block","port":3389}"#).contains("unknown op"));
+        assert!(answer(r#"{"op":"scan"}"#).contains("queued"));
         assert!(answer("garbage").contains("not JSON"));
     }
 
