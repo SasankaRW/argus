@@ -64,8 +64,10 @@ class SendReceiver(private val ctx: Context, private val self: String, private v
                     Log.w("argus-send", "receiver: ${req.method} ${req.path}", e); 500 to JSONObject().put("detail", "server error")
                 }
                 val bytes = body.toString().toByteArray()
-                out.write(("HTTP/1.1 $code OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: keep-alive\r\n\r\n").toByteArray())
-                out.write(bytes); out.flush()
+                try {
+                    out.write(("HTTP/1.1 $code OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: keep-alive\r\n\r\n").toByteArray())
+                    out.write(bytes); out.flush()
+                } catch (e: java.io.IOException) { return }  // the other side hung up: it asks again; never take the app down
             }
         }
     }

@@ -21,6 +21,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Send:** a share that the PC and Calypso finish delivering at the same moment is saved once, with one notification (before, a second copy or an empty "name (2)" file could be left behind). The phone needs the new app for its side.
 
+- **Phone app:** it no longer crashes when the PC or Calypso drops a Send connection before the answer is written (about twice a day).
+
 - **Laptop:** `deploy/linux/lifehub-link.sh` lets Life Hub reach Argus, so Refresh all prices and Find cheaper options work there.
 
 - **Phone app:** it tells Argus its real version (it always said 1.3), so Helios shows which one is installed.
