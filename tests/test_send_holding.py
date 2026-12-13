@@ -143,3 +143,55 @@ def test_held_share_done_via_argus_event_and_tailscale_parse(tmp_path):
         a.store.close()
 
     asyncio.run(go())
+
+
+def test_two_devices_finishing_the_same_share_save_it_once(tmp_path, monkeypatch):
+    """The sender and the holding device can both send "done" for one share at the same moment."""
+    import json
+    import threading
+
+    from argus.send import receiver as rmod
+
+    agent = make_agent(tmp_path, "phone", "my phone")
+    agent.devices.put(make_agent(tmp_path, "pc", "PC").me())
+    events = []
+    monkeypatch.setattr(agent, "received", lambda offer, saved: events.append(saved))
+    rx = rmod.Receiver(agent)
+    oid = "33333333-4444-5555-6666-777777777777"
+    d = rx.offer_dir(oid)
+    d.mkdir(parents=True)
+    data = make_file(d / "0.part", 1000)
+    (d / "0.chunks").write_text("0\n")
+    offer = {"offer_id": oid, "from": "pc", "origin": None, "hold_for": None, "chunk": 16 * 1024, "total": 1000,
+             "files": [{"n": 0, "rel_path": "doc.bin", "size": 1000, "mtime": 0,
+                        "sha256": rmod.hashlib.sha256(data).hexdigest()}]}
+    (d / "offer.json").write_text(json.dumps(offer))
+
+    both = threading.Barrier(2)
+    real = rmod._sha256_file
+
+    def slow(path):  # hold each check until the other one is here too (or clearly isn't coming)
+        out = real(path)
+        try:
+            both.wait(timeout=0.5)
+        except threading.BrokenBarrierError:
+            pass
+        return out
+
+    monkeypatch.setattr(rmod, "_sha256_file", slow)
+    got: list = []
+
+    def call():
+        try:
+            got.append(rmod.finish(rx, d, offer))
+        except Exception as e:  # noqa: BLE001 - the test reads it
+            got.append(e)
+
+    threads = [threading.Thread(target=call) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(20) for t in threads]
+    saved = str(agent.root / "From PC" / "doc.bin")
+    assert got == [(200, {"saved": [saved]})] * 2
+    assert tree(agent.root / "From PC") == {"doc.bin": data}
+    assert events == [[saved]]  # one notification, one line in the history
+    agent.store.close()

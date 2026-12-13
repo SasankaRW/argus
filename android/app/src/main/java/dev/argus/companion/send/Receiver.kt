@@ -34,6 +34,7 @@ class SendReceiver(private val ctx: Context, private val self: String, private v
     private val sessions = ConcurrentHashMap<String, Session>()
     private val pool = Executors.newCachedThreadPool()
     private val locks = ConcurrentHashMap<String, Any>()
+    private val finished = ConcurrentHashMap<String, JSONArray>()  // offer id -> where its files were saved
     @Volatile private var server: ServerSocket? = null
     private val root = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "incoming")
 
@@ -227,7 +228,17 @@ class SendReceiver(private val ctx: Context, private val self: String, private v
         return hex(md.digest())
     }
 
+    /** One /done at a time per share: the PC and Calypso can both finish the same one at the same moment, and the second
+     *  gets the first one's answer, not a second copy and notification. */
     private fun done(id: String): Pair<Int, JSONObject> {
+        dir(id)  // a bad id never becomes a lock
+        return synchronized(locks.getOrPut("$id/done") { Any() }) {
+            finished[id]?.let { dir(id).deleteRecursively(); 200 to JSONObject().put("saved", it) }
+                ?: finish(id).also { finished[id] = it.second.getJSONArray("saved") }
+        }
+    }
+
+    private fun finish(id: String): Pair<Int, JSONObject> {
         val (d, offer) = findOffer(id)
         val c = offer.getInt("chunk"); val files = offer.getJSONArray("files")
         val bad = JSONObject(); val todo = ArrayList<JSONObject>()
