@@ -284,7 +284,7 @@ class WorkerService : Service() {
             try {
                 if (System.currentTimeMillis() - registeredAt > 10 * 60_000) {
                     val r = api.post("/workers/register", JSONObject().put("id", id).put("host", Build.MODEL ?: "phone")
-                        .put("capabilities", caps).put("version", "app-1.3"))
+                        .put("capabilities", caps).put("version", "app-" + packageManager.getPackageInfo(packageName, 0).versionName))
                     if (r.status == 401 || r.status == 403) {
                         show("the token was refused: open Argus to fix it")
                         workerPause.sleep(60_000)
