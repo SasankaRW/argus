@@ -17,6 +17,7 @@ from .risk import ORDER
 
 LOUD = ("critical", "high")  # these reach the phone at once; medium and low wait in the tab
 STATES = ("open", "gone", "dismissed")
+KEEP_GONE = 14 * 86400  # an info finding that went away is forgotten after this; the serious ones stay as history
 
 
 def _insert(conn: sqlite3.Connection, f: dict, now: float) -> None:
@@ -52,6 +53,8 @@ def sync(conn: sqlite3.Connection, machine: str, current: list[dict], now: float
     for key, state in old.items():
         if state == "open" and key not in keys:
             conn.execute("UPDATE security_findings SET state = 'gone', gone_at = ? WHERE key = ?", (now, key))
+    conn.execute("DELETE FROM security_findings WHERE machine = ? AND state = 'gone' AND severity = 'info'"
+                 " AND gone_at < ?", (machine, now - KEEP_GONE))
     return new
 
 

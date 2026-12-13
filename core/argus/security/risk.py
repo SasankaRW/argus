@@ -1,7 +1,8 @@
 """Findings from a machine's report: how exposed each listening port is, and what rules.yaml says about it.
 
 The severity always comes from the rules (never a model). A port bound to 127.0.0.1 / ::1 is never a finding. IPv4
-and IPv6 listeners on the same port are one finding.
+and IPv6 listeners on the same port are one finding. Apps open short-lived UDP ports all day (browsers, calls,
+music), so a rule with `group: program` makes one finding per program for UDP, not one per port.
 """
 
 from __future__ import annotations
@@ -67,7 +68,8 @@ def matches(rule: dict, port: int, proto: str, program: str, where: str) -> bool
 
 
 def findings(report: dict, machine: str, rules: list[dict] | None = None) -> list[dict]:
-    """One finding per (port, protocol, widest exposure), most serious first."""
+    """One finding per (port, protocol, widest exposure), or per program for UDP under a `group: program` rule; most
+    serious first."""
     rules = load_rules() if rules is None else rules
     interfaces = report.get("interfaces") or []
     widest: dict[tuple[int, str], dict] = {}
@@ -78,8 +80,9 @@ def findings(report: dict, machine: str, rules: list[dict] | None = None) -> lis
         have = widest.get(key)
         if have is None or rank[where] < rank[have["where"]]:
             widest[key] = {"where": where, "l": lst}
-    out = []
-    for (port, proto), w in widest.items():
+    out: list[dict] = []
+    grouped: dict[str, dict] = {}
+    for (port, proto), w in sorted(widest.items()):
         if w["where"] == "local":
             continue
         program = str(w["l"].get("program") or "an app")
@@ -87,12 +90,21 @@ def findings(report: dict, machine: str, rules: list[dict] | None = None) -> lis
         if rule is None:
             continue
         fill = {"where": WHERE.get(w["where"], w["where"]), "port": port, "program": program}
-        out.append({"id": f"{machine}:{proto}:{port}", "key": f"{machine}:{rule['id']}:{proto}:{port}",
-                    "rule": rule["id"], "machine": machine,
-                    "severity": rule["severity"], "title": str(rule["title"]).format(**fill),
-                    "why": str(rule.get("why") or "").strip(), "fix_hint": str(rule.get("fix") or "").strip(),
-                    "evidence": {"port": port, "proto": proto, "addr": w["l"].get("addr"), "program": program,
-                                 "path": w["l"].get("path"), "user": w["l"].get("user"), "exposure": w["where"]}})
+        by_program = proto == "udp" and rule.get("group") == "program"
+        key = f"{machine}:{rule['id']}:{proto}:{program.lower() if by_program else port}"
+        if by_program and key in grouped:
+            grouped[key]["evidence"]["ports"].append(port)
+            continue
+        title = rule.get("group_title") if by_program else None
+        f = {"id": f"{machine}:{proto}:{port}", "key": key, "rule": rule["id"], "machine": machine,
+             "severity": rule["severity"], "title": str(title or rule["title"]).format(**fill),
+             "why": str(rule.get("why") or "").strip(), "fix_hint": str(rule.get("fix") or "").strip(),
+             "evidence": {"port": port, "proto": proto, "addr": w["l"].get("addr"), "program": program,
+                          "path": w["l"].get("path"), "user": w["l"].get("user"), "exposure": w["where"]}}
+        if by_program:
+            f["evidence"]["ports"] = [port]
+            grouped[key] = f
+        out.append(f)
     fw = report.get("firewall") or {}
     if fw.get("enabled") is False:
         off = [p for p, on in (fw.get("profiles") or {}).items() if not on] or [fw.get("source") or "firewall"]

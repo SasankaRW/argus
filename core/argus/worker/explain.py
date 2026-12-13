@@ -19,7 +19,8 @@ EXPLAIN = """You explain one finding from a home network security check to its o
 You get the finding: its title, the rule's own explanation and fix, and the facts (port, program, who can reach it).
 Write "explanation": one or two plain sentences on what this means for the owner and why it matters. Write "fix":
 one or two plain sentences on what to do about it. Use only the facts you were given; never invent programs, addresses
-or attacks. Do not change how serious it is. Answer with JSON only."""
+or attacks. "Every network" means the networks this machine joins (home, work, a cafe), not the internet: never say
+it can be reached from the internet. Do not change how serious it is. Answer with JSON only."""
 
 
 class Explained(BaseModel):

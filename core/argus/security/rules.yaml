@@ -86,6 +86,8 @@ rules:
     match: {exposure: [tailnet]}
     severity: info
     title: "{program} listens on your tailnet (port {port})"
+    group: program   # UDP: one finding per program, its ports change all day
+    group_title: "{program} uses UDP on your tailnet"
     why: Only your own Tailscale devices can reach it.
     fix: Nothing to do.
   - id: unknown-tcp
@@ -98,5 +100,7 @@ rules:
     match: {proto: udp, exposure: [all, lan]}
     severity: info
     title: "{program} uses UDP port {port} on {where}"
+    group: program
+    group_title: "{program} uses UDP on {where}"
     why: Usually discovery or streaming traffic.
     fix: Nothing to do unless you don't know the program.

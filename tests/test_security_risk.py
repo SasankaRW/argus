@@ -108,3 +108,23 @@ def test_ports_one_row_per_port_widest_first():
     assert len(rdp) == 1 and rdp[0]["name"] == "Remote Desktop" and rdp[0]["exposure"] == "all"
     assert next(r for r in rows if r["port"] == 11434) == {"port": 11434, "proto": "tcp", "exposure": "local",
                                                           "program": "ollama", "name": "Ollama"}
+
+
+def test_short_lived_udp_ports_are_one_finding_per_program():
+    def rep(*ports):
+        return {"interfaces": IFACES_PC, "firewall": {"enabled": True},
+                "listening": [L(p, program="Discord", proto="udp") for p in ports]
+                + [L(p + 1, "100.68.77.95", "Spotify", "udp") for p in ports]}
+
+    a, b = risk.findings(rep(60805, 51000), "pc"), risk.findings(rep(62001), "pc")
+    assert [f["key"] for f in a] == ["pc:unknown-udp:udp:discord", "pc:tailnet-only:udp:spotify"]
+    assert [f["key"] for f in a] == [f["key"] for f in b]  # new ports, same findings
+    assert a[0]["title"] == "Discord uses UDP on every network" and a[0]["evidence"]["ports"] == [51000, 60805]
+    assert a[1]["title"] == "Spotify uses UDP on your tailnet"
+
+
+def test_tcp_ports_are_still_one_finding_each():
+    rep = {"interfaces": IFACES_PC, "firewall": {"enabled": True},
+           "listening": [L(8000, program="app"), L(8001, program="app"), L(8002, "100.68.77.95", "app")]}
+    assert sorted(f["key"] for f in risk.findings(rep, "pc")) == [
+        "pc:tailnet-only:tcp:8002", "pc:unknown-tcp:tcp:8000", "pc:unknown-tcp:tcp:8001"]
