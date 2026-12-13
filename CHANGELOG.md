@@ -28,6 +28,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 - **Docs:** one home for each kind of document (the repo for how Argus works, Claude Docs for plans), finished plans moved to docs/archive/, a fresh roadmap and docs index, and the diagrams brought up to date (Calypso, the PC, the phone app as a WebView of Helios).
 
 - **Power:** Argus wakes the PC only when you ask (Wake button or Ari); `power.auto_wake` turns the old behaviour back on.
+
+- **Power:** "You're home. Wake the PC?" pops up on the phone's screen instead of going quietly into the notification list.
 - **Ari:** the welcome greeting plays every time you come back to the PC, at any hour, not once a day before 22:00.
 
 - **Work log into the diary:** the sessions Claude Code logs in your Notion Work log go into Ari's diary every hour (each added to its day, which Ari writes again with your own words kept) and are marked Synced. Needs a Notion integration (`NOTION_TOKEN`) with the Work log shared to it.
