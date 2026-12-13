@@ -312,3 +312,24 @@ def test_the_manifest_lets_the_advisor_use_v1():
     import yaml
     m = yaml.safe_load((ROOT / "plugins" / "advisor" / "plugin.yaml").read_text(encoding="utf-8"))
     assert "V1" in m["permissions"]["models"] and "read_receipt" in m["workflows"]
+
+
+def test_a_watch_another_run_already_stopped_does_not_fail_the_price_check():
+    class Raced(FakeLifeHubCtx):
+        problem = "no watch called 'wishlist: old thing'"
+
+        def tool(self, name, inp):
+            if name == "stop_watching":
+                raise ad.ToolFailed(self.problem)
+            return super().tool(name, inp)
+
+    links = [{"uid": "u1", "name": "Dune book", "url": DUNE, "main": True, "shop": "jeyabookcentre.com"}]
+    watches = {DUNE: {"name": "Wishlist: Dune book", "url": DUNE, "kind": "price", "price": "LKR 3,996",
+                      "stock": "in"},
+               "https://old.lk/gone": {"name": "Wishlist: Old thing", "url": "https://old.lk/gone", "kind": "price"}}
+    ctx = Raced(links, watches)
+    ad.prices(ctx)
+    assert [p["price"] for p in ctx.posted] == [3996.0]  # the prices still reach Life Hub
+    ctx.problem = "the watchers plugin is paused"
+    with pytest.raises(ad.ToolFailed):
+        ad.prices(ctx)
