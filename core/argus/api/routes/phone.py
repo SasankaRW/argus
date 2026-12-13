@@ -146,7 +146,7 @@ def build_router(deps: Deps) -> APIRouter:
             if conn.execute("SELECT 1 FROM events WHERE kind = 'power.arrive_prompt' AND at > ?", (since,)).fetchone():
                 return False
             add_message(conn, now, "phone", phone_message(
-                "You're home", "Wake the PC?", tags=["house"],
+                "You're home", "Wake the PC?", priority="high", tags=["house"],  # high: it pops up on the screen
                 actions=[{"action": "http", "label": "Wake", "url": "/power/wake", "method": "POST", "clear": True}]),
                 dedupe_key=f"power-arrive:{int(now)}")
             insert_event(conn, now, "power.arrive_prompt", src="phone", dst="power")
