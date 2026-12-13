@@ -16,6 +16,7 @@ from ...worker.runner import network_hosts
 from ._deps import Deps
 
 log = logging.getLogger("argus.security")
+EXPLAINED = ("critical", "high", "medium")  # findings worth a job for the local model
 
 # where Argus's own programs live on its machines (the self-check tells Argus from other Python apps by this)
 ARGUS_HOMES = (str(Path(__file__).resolve().parents[4]), "/opt/argus", "C:/ProgramData/Argus")
@@ -57,7 +58,10 @@ def build_router(deps: Deps) -> APIRouter:
         return {"ok": True}
 
     def explain_later(conn, now: float, f: dict) -> None:
-        """A job for the local model to explain a new finding. If it can't be queued, the rule's text is shown."""
+        """A job for the local model to explain a new finding. If it can't be queued, the rule's text is shown.
+        Low and info findings keep the rule's text: they come and go all day, and each job wakes the GPU."""
+        if f.get("severity") not in EXPLAINED:
+            return
         try:
             argus.jobs.enqueue_in(
                 conn, now, "security", "explain",

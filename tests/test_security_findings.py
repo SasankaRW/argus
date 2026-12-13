@@ -215,3 +215,29 @@ def test_is_my_network_safe_counts_the_open_serious_findings(tmp_path, monkeypat
         bad = findings.verdict(r, [{"check": "c", "ok": False}], [{"severity": "high"}, {"severity": "critical"}])
         assert bad["safe"] is False and "2 serious risks" in bad["summary"] and bad["selfcheck_failed"] == ["c"]
         assert "192.168" not in json.dumps(bad)
+
+
+def test_low_and_info_findings_start_no_model_job(tmp_path, monkeypatch):
+    a = make(tmp_path, monkeypatch).open()
+    with Server(a) as srv:
+        cl = client(srv.url)
+        rep = report(135, 8000, 22)  # info, low, medium
+        rep["listening"].append({"proto": "udp", "addr": "0.0.0.0", "port": 60805, "pid": 1, "program": "Discord",
+                                 "path": "", "user": "Sas"})
+        cl.post("/security/reports", {"worker": "pc", "report": rep})
+        assert len(listed(cl)) == 4
+        jobs = [j for j in cl.get("/jobs?plugin=security") if j["workflow"] == "explain"]
+        assert [j["input"]["key"] for j in jobs] == [SSH]
+
+
+def test_old_gone_info_findings_are_forgotten_but_serious_ones_stay(tmp_path, monkeypatch):
+    a = make(tmp_path, monkeypatch).open()
+    day = 86400.0
+
+    def at(now, *ports):
+        run(a.store.write(lambda c: findings.sync_report(c, "pc", report(*ports), now)))
+        return {f["key"] for f in run(a.store.read(lambda c: findings.listing(c, findings.STATES)))}
+
+    at(0.0, 135, 3389)
+    assert at(1 * day) == {"pc:windows-system:tcp:135", RDP}  # both just went
+    assert at(20 * day) == {RDP}
