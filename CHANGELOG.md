@@ -17,6 +17,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Ari:** a failed job is said in plain words ("Watchers failed. couldn't find a price on that page"), not with its id.
 
+- **Send:** a share that the PC and Calypso finish delivering at the same moment is saved once, with one notification (before, a second copy or an empty "name (2)" file could be left behind). The phone needs the new app for its side.
+
 - **Laptop:** `deploy/linux/lifehub-link.sh` lets Life Hub reach Argus, so Refresh all prices and Find cheaper options work there.
 
 - **Ari:** waits when you pause mid-sentence (after "and", "remind me to", a comma) and is harder to interrupt by accident: talking over Ari needs half a second of clear speech.

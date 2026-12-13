@@ -94,6 +94,8 @@ class Receiver:
     sessions: dict[str, Session] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
     parsed: dict = field(default_factory=dict)  # offer id -> (dir, offer): offer.json is read once, not per chunk
+    finishing: dict = field(default_factory=dict)  # offer id -> the lock its /done holds while it verifies and saves
+    finished: dict = field(default_factory=dict)  # offer id -> where its files were saved (the newest FINISHED_KEEP)
     got: dict = field(default_factory=dict)  # offer id -> bytes held so far (live progress; rebuilt on resume)
 
     # ------------------------------------------------------------------ paths
@@ -512,7 +514,32 @@ def build_app(agent: SendAgent) -> FastAPI:
     return app
 
 
+FINISHED_KEEP = 200
+
+
 def finish(rx: Receiver, d: Path, offer: dict) -> tuple[int, dict]:
+    """Verify and save an offer, one /done at a time: the sender and the holding device can both finish the same share
+    at the same moment, and the second one must get the first one's answer, not a second copy."""
+    oid = offer["offer_id"]
+    with rx.lock:
+        mine = rx.finishing.setdefault(oid, threading.Lock())
+    with mine:
+        before = rx.finished.get(oid)
+        if before is not None and all(Path(p).exists() for p in before):
+            shutil.rmtree(d, ignore_errors=True)
+            return 200, {"saved": before}
+        status, out = _finish(rx, d, offer)
+        if status == 200 and not out.get("held"):
+            with rx.lock:
+                rx.finished[oid] = out["saved"]
+                while len(rx.finished) > FINISHED_KEEP:
+                    old = next(iter(rx.finished))
+                    rx.finished.pop(old)
+                    rx.finishing.pop(old, None)
+        return status, out
+
+
+def _finish(rx: Receiver, d: Path, offer: dict) -> tuple[int, dict]:
     """Verify every file; if all are good move them (or, in the holding area, keep them) and say where."""
     hold = offer.get("hold_for") is not None
     dest_dir = rx.final_dir(offer["from"], offer.get("origin"))
