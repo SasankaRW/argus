@@ -35,7 +35,7 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Power:** "You're home. Wake the PC?" pops up on the phone's screen instead of going quietly into the notification list.
 
-- **Phone app 1.11:** "You're home" is an animated card over the screen: slide to wake the PC and watch it come on (needs "display over other apps"; without it, or while the phone is locked, it stays a notification). Two animated home screen widgets: a wide one with the PC, Wake, Ari and the inbox, and a small one only for the PC.
+- **Phone app 1.12:** "You're home" is an animated card over the screen: slide to wake the PC and watch it come on (needs "display over other apps"; without it, or while the phone is locked, it stays a notification). An animated home screen widget: the PC, Wake and Ari, approve or skip what waits (Approve takes two taps), and the first four shortcuts of Ari's island; make it small and it shows only the PC.
 - **Ari:** the welcome greeting plays every time you come back to the PC, at any hour, not once a day before 22:00.
 
 - **Work log into the diary:** the sessions Claude Code logs in your Notion Work log go into Ari's diary every hour (each added to its day, which Ari writes again with your own words kept) and are marked Synced. Needs a Notion integration (`NOTION_TOKEN`) with the Work log shared to it.
