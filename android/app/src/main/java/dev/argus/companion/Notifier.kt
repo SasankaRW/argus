@@ -95,6 +95,9 @@ object Notifier {
             b.addAction(Notification.Action.Builder(0, label, pi).build())
         }
         nm.notify(id, b.build())
+        // "You're home": the animated card takes over from this notification as soon as it can be shown
+        if (msg.optString("card") == "arrive")
+            ArriveCard.offer(ctx, id, (msg.optDouble("at", System.currentTimeMillis() / 1000.0) * 1000).toLong())
         // "Ring my phone": urgent plus the rotating-light tag also plays the loud alarm (volume to the top)
         val tags = msg.optJSONArray("tags")
         val ring = (0 until (tags?.length() ?: 0)).any { tags!!.optString(it) == "rotating_light" }

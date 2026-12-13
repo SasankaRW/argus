@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -14,6 +16,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -45,6 +48,11 @@ class WorkerService : Service() {
         /** Argus Send needs the service even before an Argus address is set (it works without Argus). */
         fun startSend(ctx: Context) = ctx.startForegroundService(Intent(ctx, WorkerService::class.java))
 
+        @Volatile private var widgetPause: Pause? = null
+
+        /** The PC may have changed (Wake was pressed, a widget was added): don't wait for the widgets' next look. */
+        fun refreshWidgets() { widgetPause?.kick() }
+
         fun stop(ctx: Context) = ctx.stopService(Intent(ctx, WorkerService::class.java))
 
         fun channels(ctx: Context) {
@@ -66,6 +74,14 @@ class WorkerService : Service() {
     private val livePause = Pause()
     private val workerPause = Pause()
     private val inboxPause = Pause()
+    private val widgetsPause = Pause()
+    private var widgetLoop: Thread? = null
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) ArriveCard.tryNow(ctx)
+            widgetsPause.kick()
+        }
+    }
     private var lastText = "connecting…"
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -91,12 +107,16 @@ class WorkerService : Service() {
                     workerPause.kick()
                     inboxPause.kick()
                     livePause.kick()
+                    widgetsPause.kick()
                     dev.argus.companion.send.SendHub.kick()  // a network came back: retry the queue
                 }
             }
             runCatching { getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb) }
             netCallback = cb
             if (Prefs(this).ready) watchWifi()
+            registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) })
+            widgetPause = widgetsPause
+            if (Prefs(this).ready) widgetLoop = thread(name = "argus-widgets", isDaemon = true) { widgets() }
         }
         KeepAlive.schedule(this)
         return START_STICKY
@@ -108,6 +128,9 @@ class WorkerService : Service() {
         loop?.interrupt()
         inboxLoop?.interrupt()
         liveLoop?.interrupt()
+        widgetLoop?.interrupt()
+        widgetPause = null
+        runCatching { unregisterReceiver(screen) }
         runCatching { LiveNote.clear(this) }
         wifiCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
         main.removeCallbacksAndMessages(null)
@@ -199,6 +222,23 @@ class WorkerService : Service() {
                     return
                 }
                 backoff = minOf(backoff * 2, 120_000L)
+            }
+        }
+    }
+
+    /** Keeps the home screen widgets fresh: often while the PC wakes, now and then while the screen is on, and hardly
+     *  at all when there is no widget or nobody is looking. */
+    private fun widgets() {
+        val pm = getSystemService(PowerManager::class.java)
+        while (running) {
+            try {
+                val state = if (Widgets.placed(this)) Widgets.refresh(this).state else null
+                widgetsPause.sleep(if (state == null) 15 * 60_000L else WidgetCore.nextPollS(state, pm.isInteractive) * 1000)
+            } catch (_: InterruptedException) {
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "widgets", e)
+                try { widgetsPause.sleep(60_000) } catch (_: InterruptedException) { return }
             }
         }
     }

@@ -145,9 +145,9 @@ def build_router(deps: Deps) -> APIRouter:
             since = now - cfg.arrive_prompt_cooldown_minutes * 60
             if conn.execute("SELECT 1 FROM events WHERE kind = 'power.arrive_prompt' AND at > ?", (since,)).fetchone():
                 return False
-            add_message(conn, now, "phone", phone_message(
+            add_message(conn, now, "phone", {"card": "arrive", **phone_message(  # card: the app (1.11+) animates it
                 "You're home", "Wake the PC?", priority="high", tags=["house"],  # high: it pops up on the screen
-                actions=[{"action": "http", "label": "Wake", "url": "/power/wake", "method": "POST", "clear": True}]),
+                actions=[{"action": "http", "label": "Wake", "url": "/power/wake", "method": "POST", "clear": True}])},
                 dedupe_key=f"power-arrive:{int(now)}")
             insert_event(conn, now, "power.arrive_prompt", src="phone", dst="power")
             return True

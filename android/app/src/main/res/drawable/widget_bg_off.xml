@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by android/tools/widget_scenes.py -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#244777"/><corners android:radius="28dp"/></shape>

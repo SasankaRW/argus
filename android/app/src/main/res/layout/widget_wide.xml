@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by android/tools/widget_scenes.py -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg_off" android:clipToOutline="true">
+<ViewFlipper android:id="@+id/bg" android:layout_width="match_parent" android:layout_height="match_parent" android:inAnimation="@anim/widget_fade_in" android:outAnimation="@anim/widget_fade_out" android:measureAllChildren="true">
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_off" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_wake" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_on" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_need" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_away" android:scaleType="fitXY" android:contentDescription="@null"/>
+</ViewFlipper>
+<ViewFlipper android:id="@+id/scene" android:layout_width="176dp" android:layout_height="match_parent" android:layout_gravity="top|end" android:layout_marginBottom="66dp" android:layout_marginEnd="-10dp" android:inAnimation="@anim/widget_pop_in" android:outAnimation="@anim/widget_pop_out" android:measureAllChildren="true">
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_off" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_wake" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_on" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_need" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_away" android:importantForAccessibility="no"/>
+</ViewFlipper>
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="12dp">
+<ViewFlipper android:id="@+id/say" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:layout_marginTop="10dp" android:layout_marginEnd="150dp" android:inAnimation="@anim/widget_rise_in" android:outAnimation="@anim/widget_rise_out" android:measureAllChildren="true">
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#d5e3ff" android:textSize="25sp" android:text="PC is off" android:fontFamily="sans-serif-medium" android:maxLines="2" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#d5e3ff" android:textSize="14sp" android:text="" android:id="@+id/sub_off" android:maxLines="2" android:ellipsize="end" android:alpha="0.92" android:layout_marginTop="4dp"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#d5e3ff" android:textSize="25sp" android:text="Waking your PC" android:fontFamily="sans-serif-medium" android:maxLines="2" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+<Chronometer android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#d5e3ff" android:textSize="14sp" android:text="" android:id="@+id/sub_wake" android:maxLines="2" android:ellipsize="end" android:alpha="0.92" android:layout_marginTop="4dp"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#b6f2c3" android:textSize="25sp" android:text="All good" android:fontFamily="sans-serif-medium" android:maxLines="2" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#b6f2c3" android:textSize="14sp" android:text="" android:id="@+id/sub_on" android:maxLines="2" android:ellipsize="end" android:alpha="0.92" android:layout_marginTop="4dp"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#f8d8fe" android:textSize="25sp" android:text="Needs you" android:fontFamily="sans-serif-medium" android:maxLines="2" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#f8d8fe" android:textSize="14sp" android:text="" android:id="@+id/sub_need" android:maxLines="2" android:ellipsize="end" android:alpha="0.92" android:layout_marginTop="4dp"/>
+</LinearLayout>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#e2e2e9" android:textSize="25sp" android:text="No connection" android:fontFamily="sans-serif-medium" android:maxLines="2" android:lineSpacingMultiplier="0.92" android:includeFontPadding="false"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#e2e2e9" android:textSize="14sp" android:text="" android:id="@+id/sub_away" android:maxLines="2" android:ellipsize="end" android:alpha="0.92" android:layout_marginTop="4dp"/>
+</LinearLayout>
+</ViewFlipper>
+
+<LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:orientation="horizontal">
+<ViewFlipper android:id="@+id/main_button" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.35" android:inAnimation="@anim/widget_fade_in" android:outAnimation="@anim/widget_fade_out" android:measureAllChildren="true">
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_press_off"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#06305f" android:textSize="16sp" android:text="Wake PC" android:drawableStart="@drawable/widget_ic_power" android:drawablePadding="8dp" android:layout_gravity="center" android:gravity="center" android:maxLines="1" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_press_wake"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#d5e3ff" android:textSize="16sp" android:text="Waking" android:layout_gravity="center" android:gravity="center" android:maxLines="1" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_press_on"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#1f4d2e" android:textSize="16sp" android:text="Open Argus" android:layout_gravity="center" android:gravity="center" android:maxLines="1" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_press_need"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#573e5c" android:textSize="16sp" android:text="Look" android:layout_gravity="center" android:gravity="center" android:maxLines="1" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+<FrameLayout android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_press_away"><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#e2e2e9" android:textSize="16sp" android:text="Open Argus" android:layout_gravity="center" android:gravity="center" android:maxLines="1" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+</ViewFlipper>
+
+<FrameLayout android:id="@+id/ari" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="8dp" android:background="@drawable/widget_ari" android:contentDescription="Talk to Ari">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#f8d8fe" android:textSize="16sp" android:text="Ari" android:layout_gravity="center" android:gravity="center" android:drawableStart="@drawable/widget_ic_mic" android:drawablePadding="6dp" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+<FrameLayout android:id="@+id/inbox" android:layout_width="56dp" android:layout_height="match_parent" android:layout_marginStart="8dp" android:background="@drawable/widget_dim" android:contentDescription="Inbox">
+<ImageView android:layout_width="23dp" android:layout_height="23dp" android:layout_gravity="center" android:src="@drawable/widget_ic_inbox" android:contentDescription="@null"/>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#690005" android:textSize="12sp" android:text="1" android:id="@+id/needs" android:visibility="gone" android:layout_gravity="top|end" android:gravity="center" android:minWidth="21dp" android:minHeight="21dp" android:background="@drawable/widget_badge" android:fontFamily="sans-serif-medium"/>
+</FrameLayout>
+</LinearLayout></LinearLayout></FrameLayout>

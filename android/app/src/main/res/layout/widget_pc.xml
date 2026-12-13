@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by android/tools/widget_scenes.py -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg_off" android:clipToOutline="true">
+<ViewFlipper android:id="@+id/bg" android:layout_width="match_parent" android:layout_height="match_parent" android:inAnimation="@anim/widget_fade_in" android:outAnimation="@anim/widget_fade_out" android:measureAllChildren="true">
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_off" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_wake" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_on" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_need" android:scaleType="fitXY" android:contentDescription="@null"/>
+<ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:src="@drawable/widget_bg_away" android:scaleType="fitXY" android:contentDescription="@null"/>
+</ViewFlipper>
+<LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingTop="4dp" android:paddingBottom="12dp">
+<ViewFlipper android:id="@+id/scene" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:inAnimation="@anim/widget_pop_in" android:outAnimation="@anim/widget_pop_out" android:measureAllChildren="true">
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_off" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_wake" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_on" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_need" android:importantForAccessibility="no"/>
+<ProgressBar style="@android:style/Widget.ProgressBar" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" android:indeterminateOnly="true" android:minWidth="0dp" android:maxWidth="999dp" android:minHeight="0dp" android:maxHeight="999dp" android:indeterminateDrawable="@drawable/widget_scene_away" android:importantForAccessibility="no"/>
+</ViewFlipper>
+
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#ffffff" android:textSize="16sp" android:text="Wake PC" android:id="@+id/label" android:layout_gravity="center_horizontal" android:fontFamily="sans-serif-medium" android:maxLines="1"/>
+</LinearLayout></FrameLayout>

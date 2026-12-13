@@ -298,8 +298,12 @@ class MainActivity : Activity() {
         col.addView(button(check(nm.isNotificationPolicyAccessGranted) + "Do Not Disturb control") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         })
-        col.addView(button(check(Settings.canDrawOverlays(this)) + "Open apps and links (display over other apps)") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        val overlay = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+        col.addView(button(check(Settings.canDrawOverlays(this)) + "Display over other apps (the You're home card, opening apps)") {
+            startActivity(overlay)
+        })
+        col.addView(button("Show the You're home card") {  // plays it through; wakes nothing
+            if (Settings.canDrawOverlays(this)) ArriveCard.demo(this) else startActivity(overlay)
         })
         col.addView(button(check(checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED) + "Microphone (talk to Ari in Helios)") {

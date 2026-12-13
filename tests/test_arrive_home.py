@@ -52,6 +52,7 @@ def test_home_with_the_pc_off_asks_with_one_wake_button(tmp_path, monkeypatch):
         assert len(msgs) == 1
         m = msgs[0]
         assert m["title"] == "You're home" and m["message"] == "Wake the PC?"
+        assert m["card"] == "arrive"  # app 1.11 and later show the animated card for it
         assert m["priority"] == 4  # the phone's "Approvals and warnings" channel: it pops up
         assert m["actions"] == [{"action": "http", "label": "Wake", "url": "/power/wake", "method": "POST",
                                  "clear": True}]
