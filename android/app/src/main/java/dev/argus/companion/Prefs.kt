@@ -36,5 +36,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("last_wake_s", 0)
         set(v) = sp.edit().putInt("last_wake_s", v).apply()
 
+    /** GET /island as last read: your shortcuts, for the widget. */
+    var island: String
+        get() = sp.getString("island", "") ?: ""
+        set(v) = sp.edit().putString("island", v).apply()
+
     val ready: Boolean get() = url.startsWith("http://") || url.startsWith("https://")
 }

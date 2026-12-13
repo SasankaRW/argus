@@ -71,6 +71,22 @@ class WidgetCoreTest {
         assertEquals(false, WidgetCore.small(0, 0))
     }
 
+    @Test fun theInboxShowsWhatToAnswer() {
+        val waiting = org.json.JSONArray("""[{"id": "a1", "title": "Keep it?", "summary": "Two  lines"}, {"id": "a2", "title": "x"}]""")
+        val on = org.json.JSONObject("""{"pc_online": true}""")
+        assertEquals(WidgetCore.Ask("a1", "Keep it?", "Two lines"), WidgetCore.look(on, waiting, 0, 1_000_000).ask)
+        assertEquals(null, WidgetCore.look(null, waiting, 0, 1_000_000).ask)  // out of reach: nothing to press
+    }
+
+    @Test fun shortcutsComeFromTheIsland() {
+        val cuts = WidgetCore.cuts("""{"shortcuts": [{"label": "Lock", "action": "power:lock"}, {"label": "", "action": "x"},
+            {"label": "Work", "action": "routine:work mode"}, {"label": "Wake", "action": "power:wake"},
+            {"label": "Site", "action": "url:https://a.b"}, {"label": "Fifth", "action": "show:map"}]}""")
+        assertEquals(listOf("Lock", "Work", "Wake", "Site"), cuts.map { it.label })
+        assertEquals(listOf(true, false, false, false), cuts.map { it.sure })
+        assertEquals(emptyList<WidgetCore.Cut>(), WidgetCore.cuts("not json"))
+    }
+
     @Test fun hintUsesTheLastWake() {
         assertEquals("Last time it took 24 seconds", WidgetCore.hint(24))
         assertEquals("This can take a minute", WidgetCore.hint(0))
