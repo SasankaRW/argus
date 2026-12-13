@@ -28,6 +28,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 - **Work log into the diary:** the sessions Claude Code logs in your Notion Work log go into Ari's diary every hour (each added to its day, which Ari writes again with your own words kept) and are marked Synced. Needs a Notion integration (`NOTION_TOKEN`) with the Work log shared to it.
 
+- **Work log into the diary:** without a Notion token the hourly run says it isn't connected yet instead of failing every hour; pressing the button still shows what's missing.
+
 - **Ari:** after a task on its Workstation (a website, Chrome, an app or a form) Ari says what it did and what it found, or how far it got and why it stopped, in a sentence or two; the fuller version is in the job's result.
 
 - **Ari greets you at the first sit-down of the day:** the island shows the brief (any time from 05:00 to 22:00, not just mornings) and Ari says it aloud, or only the card in a call or a game. It now also has lab warnings, bills due in the next 3 days (amount said, nothing paid), watcher alerts since the last greeting and overdue Tracker issues, then "Today": your diary and Tracker's issues due today or in focus. "Ari, skip" stops it and closes the card. If you're not at the PC by 09:00 the phone gets a short note instead (`brief.greet_on_login`, `brief.fallback_time`).

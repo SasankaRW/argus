@@ -56,7 +56,7 @@ class Store(dict):
 class Ctx:
     def __init__(self, dry_run=False, refuse=()):
         self.dry_run, self.refuse = dry_run, set(refuse)
-        self.config = {"database": DB}
+        self.config, self.input, self.secrets = {"database": DB}, {}, {}
         self.store = Store()
         self.tools: list = []
 
@@ -130,3 +130,13 @@ def test_dry_run_only_says_what_it_would_add(monkeypatch):
     ctx = Ctx(dry_run=True)
     out = wl.sync(ctx)
     assert ctx.tools == [] and patched == set() and out["added"][0]["would_add"].startswith("At work")
+
+
+def test_without_a_token_the_hourly_run_says_so_but_the_button_fails():
+    ctx = Ctx()
+    ctx.input = {"_schedule": "worklog.sync.0"}
+    out = wl.sync(ctx)
+    assert out["set_up"] is False and "argus.yaml" in out["say"] and ctx.tools == []
+    ctx.input = {}
+    with pytest.raises(PermanentError, match="NOTION_TOKEN"):
+        wl.sync(ctx)

@@ -103,6 +103,10 @@ def new_sessions(ctx: Context, db: str) -> list[dict]:
 
 @workflow(PLUGIN, "sync")
 def sync(ctx: Context):
+    if "_schedule" in ctx.input and not ctx.secrets.get("NOTION_TOKEN"):  # not set up: say so, don't fail every hour
+        return {"added": [], "failed": [], "set_up": False,
+                "say": "The work log isn't connected yet: put your Notion integration's secret in argus.yaml "
+                       "(notion: token:)."}
     db = database_id(str(ctx.config.get("database") or ""))
     todo = ctx.step("find", lambda: new_sessions(ctx, db))
     done = set(ctx.store.get("added") or []) if ctx.store else set()
