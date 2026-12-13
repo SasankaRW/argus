@@ -300,7 +300,11 @@ def prices(ctx: Context):
     wanted = {link["url"] for link in links}
     gone = [w["name"] for url, w in watched.items() if url not in wanted and w["name"].startswith(WATCH_PREFIX)]
     for n, name in enumerate(gone):
-        ctx.step(f"stop {n}", lambda name=name: None if ctx.dry_run else ctx.tool("stop_watching", {"name": name}))
+        try:
+            ctx.step(f"stop {n}", lambda name=name: None if ctx.dry_run else ctx.tool("stop_watching", {"name": name}))
+        except ToolFailed as e:  # another run stopped it first: it's gone, which is what we want
+            if "no watch called" not in str(e):
+                raise
     if not links:
         return {"items": 0, "stopped": gone, "say": "No wishlist items with a link to watch."}
 
