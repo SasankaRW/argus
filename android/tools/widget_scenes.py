@@ -227,9 +227,10 @@ def small() -> str:
 '''
 
 
-def provider(name: str, w: int, h: int, cols: int, rows: int) -> str:
+def provider(name: str, w: int, h: int, cols: int, rows: int, least: int) -> str:
+    """least: how small it can be made, in dp. Below w x h Widgets.kt shows the small layout."""
     return (f'<appwidget-provider {NS} android:minWidth="{w}dp" android:minHeight="{h}dp" android:targetCellWidth="{cols}" '
-            f'android:targetCellHeight="{rows}" android:minResizeWidth="{w}dp" android:minResizeHeight="{h}dp" '
+            f'android:targetCellHeight="{rows}" android:minResizeWidth="{least}dp" android:minResizeHeight="{least}dp" '
             f'android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_{name}" '
             f'android:previewLayout="@layout/widget_{name}" android:description="@string/widget_{name}_about" '
             f'android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>\n')
@@ -257,8 +258,7 @@ def main() -> None:
         write(f"anim/widget_{kind}_out.xml", f'<set {NS}>{a.format(1, 0, 260)}{left}</set>\n')
     write("layout/widget_wide.xml", wide())
     write("layout/widget_pc.xml", small())
-    write("xml/widget_wide.xml", provider("wide", 250, 140, 4, 2))
-    write("xml/widget_pc.xml", provider("pc", 110, 110, 2, 2))
+    write("xml/widget_wide.xml", provider("wide", 250, 140, 4, 2, 110))
 
 
 if __name__ == "__main__":

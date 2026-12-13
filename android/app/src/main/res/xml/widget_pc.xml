@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- made by android/tools/widget_scenes.py -->
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="110dp" android:minHeight="110dp" android:targetCellWidth="2" android:targetCellHeight="2" android:minResizeWidth="110dp" android:minResizeHeight="110dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_pc" android:previewLayout="@layout/widget_pc" android:description="@string/widget_pc_about" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>

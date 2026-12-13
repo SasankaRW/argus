@@ -64,6 +64,13 @@ class WidgetCoreTest {
         assertEquals(2, WidgetCore.nextPollS(State.WAKING, false))
     }
 
+    @Test fun onlyThePcWhenMadeSmall() {
+        assertEquals(true, WidgetCore.small(170, 200))
+        assertEquals(true, WidgetCore.small(360, 110))
+        assertEquals(false, WidgetCore.small(280, 200))
+        assertEquals(false, WidgetCore.small(0, 0))
+    }
+
     @Test fun hintUsesTheLastWake() {
         assertEquals("Last time it took 24 seconds", WidgetCore.hint(24))
         assertEquals("This can take a minute", WidgetCore.hint(0))

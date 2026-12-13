@@ -8,7 +8,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** What the home screen widgets show, worked out from Argus's answers. Pure, so it is tested on the JVM. */
+/** What the home screen widget shows, worked out from Argus's answers. Pure, so it is tested on the JVM. */
 object WidgetCore {
     /** In the order of the pages in the widget layouts' flippers. */
     enum class State { OFF, WAKING, ON, NEEDS_YOU, AWAY }
@@ -53,10 +53,13 @@ object WidgetCore {
         }
     }
 
+    /** Too small (in dp) for the buttons: show the PC only. 0 is a launcher that doesn't say. */
+    fun small(width: Int, height: Int): Boolean = width in 1 until 240 || height in 1 until 130
+
     /** The card's line while it waits. */
     fun hint(lastWakeS: Int): String = if (lastWakeS in 1..149) "Last time it took $lastWakeS seconds" else "This can take a minute"
 
-    /** Seconds until the widgets are worth refreshing again. Screen off: nobody is looking. */
+    /** Seconds until the widget is worth refreshing again. Screen off: nobody is looking. */
     fun nextPollS(state: State, screenOn: Boolean): Long = when {
         state == State.WAKING -> 2
         !screenOn -> 15 * 60

@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
@@ -15,22 +16,19 @@ import dev.argus.companion.WidgetCore.State
 import org.json.JSONArray
 import kotlin.concurrent.thread
 
-/** The wide home screen widget: the PC, Wake, Ari and the inbox. */
-class ArgusWidget : Widget()
-
-/** The small square one: only the PC. */
-class PcWidget : Widget()
-
-/** Placed, resized or the phone restarted: draw what we know, then ask Argus. */
-open class Widget : AppWidgetProvider() {
+/** The home screen widget: the PC, Wake, Ari and the inbox. Made small, it is one button: the PC. */
+class ArgusWidget : AppWidgetProvider() {
+    /** Placed or the phone restarted: draw what we know, then ask Argus. */
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         Widgets.redraw(ctx)
         runCatching { WorkerService.start(ctx) }  // its widget loop keeps them fresh
         WorkerService.refreshWidgets()
     }
+
+    override fun onAppWidgetOptionsChanged(ctx: Context, mgr: AppWidgetManager, id: Int, options: Bundle) = Widgets.redraw(ctx)
 }
 
-/** The Wake button of both widgets. */
+/** The Wake button. */
 class WidgetTap : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val pending = goAsync()
@@ -59,10 +57,10 @@ object Widgets {
     private val lock = Any()
     private val subs = intArrayOf(R.id.sub_off, 0, R.id.sub_on, R.id.sub_need, R.id.sub_away)
 
-    fun placed(ctx: Context): Boolean = ids(ctx, ArgusWidget::class.java).isNotEmpty() || ids(ctx, PcWidget::class.java).isNotEmpty()
+    fun placed(ctx: Context): Boolean = ids(ctx).isNotEmpty()
 
-    private fun ids(ctx: Context, c: Class<*>): IntArray =
-        AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, c))
+    private fun ids(ctx: Context): IntArray =
+        AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, ArgusWidget::class.java))
 
     /** Ask Argus and draw the answer. Blocking. */
     fun refresh(ctx: Context): WidgetCore.Look {
@@ -85,12 +83,13 @@ object Widgets {
         last = look
         val flip = all || old?.state != look.state
         val mgr = AppWidgetManager.getInstance(ctx)
-        for ((cls, layout) in listOf(ArgusWidget::class.java to R.layout.widget_wide, PcWidget::class.java to R.layout.widget_pc)) {
-            val ids = ids(ctx, cls)
-            if (ids.isEmpty()) continue
-            val v = RemoteViews(ctx.packageName, layout)
-            if (layout == R.layout.widget_wide) wide(ctx, v, look, flip) else small(ctx, v, look, flip)
-            if (flip) mgr.updateAppWidget(ids, v) else mgr.partiallyUpdateAppWidget(ids, v)
+        for (id in ids(ctx)) {
+            val size = mgr.getAppWidgetOptions(id)  // upright, a widget is its least width by its greatest height
+            val small = WidgetCore.small(size.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH),
+                size.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))
+            val v = RemoteViews(ctx.packageName, if (small) R.layout.widget_pc else R.layout.widget_wide)
+            if (small) small(ctx, v, look, flip) else wide(ctx, v, look, flip)
+            if (flip) mgr.updateAppWidget(id, v) else mgr.partiallyUpdateAppWidget(id, v)
         }
     }
 
@@ -115,16 +114,21 @@ object Widgets {
 
     private fun small(ctx: Context, v: RemoteViews, look: WidgetCore.Look, flip: Boolean) {
         if (!flip) return
-        val s = if (look.state == State.NEEDS_YOU) State.ON else look.state  // this one is only about the PC
+        val s = look.state
         v.setDisplayedChild(R.id.bg, s.ordinal)
         v.setDisplayedChild(R.id.scene, s.ordinal)
         v.setTextViewText(R.id.label, when (s) {
             State.OFF -> "Wake PC"
             State.WAKING -> "Waking"
             State.AWAY -> "No connection"
-            else -> "PC is on"
+            State.NEEDS_YOU -> "Needs you"
+            State.ON -> "PC is on"
         })
-        v.setOnClickPendingIntent(R.id.root, if (s == State.OFF) wake(ctx) else open(ctx, 1, HOME))
+        v.setOnClickPendingIntent(R.id.root, when (s) {
+            State.OFF -> wake(ctx)
+            State.NEEDS_YOU -> open(ctx, 2, INBOX)
+            else -> open(ctx, 1, HOME)
+        })
     }
 
     private const val HOME = "/helios/?app=1"
