@@ -28,5 +28,13 @@ class Prefs(context: Context) {
         get() = sp.getString("clip_peer", "pc") ?: "pc"
         set(v) = sp.edit().putString("clip_peer", v.trim().ifEmpty { "pc" }).apply()
 
+    /** When Wake was last pressed here, and how long the PC took the last time the card followed it. */
+    var wakePressedAt: Long
+        get() = sp.getLong("wake_pressed_at", 0)
+        set(v) = sp.edit().putLong("wake_pressed_at", v).apply()
+    var lastWakeS: Int
+        get() = sp.getInt("last_wake_s", 0)
+        set(v) = sp.edit().putInt("last_wake_s", v).apply()
+
     val ready: Boolean get() = url.startsWith("http://") || url.startsWith("https://")
 }

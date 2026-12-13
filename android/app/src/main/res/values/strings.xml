@@ -5,4 +5,6 @@
     <string name="accessibility_description">Lets Ari, your own assistant on your own Argus server, press Back and Home, lock the screen, read what is on screen, tap and type when you ask her to. Nothing is read or done unless you ask Ari; it only talks to your Argus server.</string>
     <string name="shortcut_notes">Notifications</string>
     <string name="shortcut_notes_long">Notifications from Argus</string>
+    <string name="widget_wide_about">Your PC, Ari and what needs you</string>
+    <string name="widget_pc_about">See if the PC is on, and wake it</string>
 </resources>
