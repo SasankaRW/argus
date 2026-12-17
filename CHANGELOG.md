@@ -5,6 +5,8 @@ All notable changes to Argus. Versions follow `MAJOR.MINOR.PATCH`. New entries g
 
 ## Unreleased
 
+- **Phone:** the "You're home" card now shows when you unlock the phone, even if Android still counts it as locked for a moment or Argus is briefly out of reach while the phone switches to Wi-Fi; before, one failed try meant no card. The app keeps a small log (at most 64 KB) of arrivals, the card and wakes in `Android/data/dev.argus.companion/files/argus-log.txt`. App 1.13.
+
 - **Ari:** "start the clock on ACME-7" starts Tracker's timer on that issue.
 
 - **Security:** findings now have a state (open, gone, dismissed), a plain explanation and a suggested fix written by the local model, and a new high or critical finding sends one phone message. You can dismiss a finding, and ask Ari whether your network is safe.

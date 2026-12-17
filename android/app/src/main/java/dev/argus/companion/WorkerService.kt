@@ -78,7 +78,7 @@ class WorkerService : Service() {
     private var widgetLoop: Thread? = null
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) ArriveCard.tryNow(ctx)
+            if (intent.action == Intent.ACTION_USER_PRESENT) ArriveCard.unlocked(ctx)
             widgetsPause.kick()
         }
     }
@@ -167,10 +167,12 @@ class WorkerService : Service() {
         val prefs = Prefs(this)
         thread(name = "argus-arrive", isDaemon = true) {
             try {
-                Api(prefs.url, prefs.token).post("/phone/arrived",
+                val r = Api(prefs.url, prefs.token).post("/phone/arrived",
                     JSONObject().put("wifi_ip", mine.first).put("prefix", mine.second))
+                AppLog.i(this, "arrive", "joined Wi-Fi as ${mine.first}: Argus said ${r.status} ${r.body.take(120)}")
             } catch (e: Exception) {
                 Log.w(TAG, "arrived: can't reach Argus", e)  // not retried: it's only a nicety
+                AppLog.i(this, "arrive", "joined Wi-Fi as ${mine.first}: can't reach Argus (${e.javaClass.simpleName})")
             }
         }
     }

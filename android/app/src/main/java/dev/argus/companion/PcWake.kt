@@ -13,6 +13,7 @@ object PcWake {
         val prefs = Prefs(ctx)
         return try {
             val r = Api(prefs.url, prefs.token).post("/power/wake", JSONObject())
+            AppLog.i(ctx, "wake", "asked Argus to wake the PC: ${r.status}")
             when {
                 r.status < 300 -> { prefs.wakePressedAt = System.currentTimeMillis(); null }
                 r.status in 401..403 -> "Argus refused this phone's token"
@@ -20,6 +21,7 @@ object PcWake {
             }
         } catch (e: Exception) {
             Log.w(TAG, "wake", e)
+            AppLog.i(ctx, "wake", "asked Argus to wake the PC: can't reach it (${e.javaClass.simpleName})")
             "Can't reach Argus. Is Tailscale on?"
         }
     }
